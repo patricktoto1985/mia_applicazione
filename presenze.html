@@ -60,7 +60,7 @@
     </div>
     <div class="gpname" id="gp-name">—</div>
     <div class="gpdate" id="gp-date">—</div>
-    <div class="adminnote">Mostra le conferme registrate per il Round selezionato.</div>
+    <div class="adminnote">Mostra le conferme registrate per il Round selezionato. Le Wild Card compaiono solo se convocate.</div>
   </div>
 
   <div class="stats">
@@ -151,9 +151,14 @@ async function caricaPresenze(){
     const map=new Map();
     all.filter(x=>Number(x.round)===round).forEach(x=>map.set(String(x.pilota||'').toUpperCase().trim(),String(x.stato||'').toUpperCase().trim()));
 
+    const wild=await post({action:'wild_list',round,adminToken:sessionStorage.getItem('grcc_admin_token')||''});
+    if(!wild.success || !Array.isArray(wild.piloti)) throw new Error('Convocazioni non disponibili');
+    if(Number(document.getElementById('round-select').value)!==round)return;
+    const convocati=new Map(wild.piloti.filter(x=>x.team).map(x=>[x.nome,x.team]));
+    const elenco=[...new Set([...pilots,...(round>=7?['DOMYDEVILS_97']:[]),...convocati.keys()])];
     let presenti=0, assenti=0, daConfermare=0;
     list.innerHTML='';
-    pilots.forEach(p=>{
+    elenco.forEach(p=>{
       const stato=map.get(p) || 'DA CONFERMARE';
       if(stato==='PRESENTE') presenti++; else if(stato==='ASSENTE') assenti++; else daConfermare++;
       const row=document.createElement('div'); row.className='row';
