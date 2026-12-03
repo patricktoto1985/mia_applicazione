@@ -89,7 +89,7 @@ const heroProbe=new Image();
 heroProbe.onerror=()=>document.documentElement.style.setProperty('--hero-image','linear-gradient(135deg,#2b070a,#080b12)');
 heroProbe.src=HERO_IMAGE;
 
-const drivers=[
+const baseDrivers=[
 {name:'DAGGER74SUN',number:74,team:'Aston Martin Aramco',img:'DAGGER74SUN.png',color:'#006f62'},
 {name:'GIUMEND29',number:29,team:'Aston Martin Aramco',img:'MENDOLIA.jpeg',color:'#006f62'},
 {name:'BENE20DOMENICO',number:3,team:'Oracle Red Bull Racing',img:'BENE20DOMENICO.jpeg',color:'#1e41ff'},
@@ -109,9 +109,15 @@ const drivers=[
 {name:'SALVOTD91',number:6,team:'Mercedes-AMG Petronas',img:'SALVOTD91.png',color:'#27f4d2'},
 {name:'GRCC F1 VITTORIO',number:26,team:'Visa Cash App RB',img:'GRCC F1 VITTORIO.jpeg',color:'#6692ff'},
 {name:'LILLUPAZZU',number:84,team:'Visa Cash App RB',img:'LILLUPAZZU.png',color:'#6692ff'},
+{name:'DOMYDEVILS_97',number:null,team:'Williams Racing',img:'assets/pilota.png',color:'#64c4ff'},
 {name:'ICEANT16',number:35,team:'Williams Racing',img:'ICEANT16.jpeg',color:'#64c4ff'},
 ];
 
+let drivers=[...baseDrivers];
+let rosterReady=false;
+const reserveNames=['TOMMI950','CAFFARE_91'];
+const teamColors={'Ferrari':'#e8002d','Mercedes':'#27f4d2','Red Bull':'#1e41ff','McLaren':'#ff8000','Aston Martin':'#006f62','Alpine':'#ff87bc','Williams':'#64c4ff','Haas':'#b6babd','Audi':'#f50537','Racing Bulls':'#6692ff','Cadillac':'#9da7b1'};
+const canVote=()=>rosterReady && (!reserveNames.includes(String(pilot||'').toUpperCase()) || drivers.some(d=>d.name===String(pilot||'').toUpperCase()));
 let selected=null;
 let state={open:false,loading:true,winner:null};
 const pilot=sessionStorage.getItem('grcc_pilot');
@@ -146,11 +152,16 @@ async function apiPost(payload){
 async function loadState(){
   try{
     const data=await apiGet('dotd_state',{round:ROUND});
+    if(!data.success || !Array.isArray(data.wildCards)) throw new Error('Aggiornamento backend DOTD necessario');
+    drivers=[...baseDrivers,...data.wildCards.filter(d=>reserveNames.includes(d.nome)&&Object.hasOwn(teamColors,d.team)).map(d=>({name:d.nome,team:d.team,color:teamColors[d.team],number:null,img:'assets/pilota.png'}))];
+    rosterReady=true;
     state.loading=false;
     state.open=data.stato==='APERTA';
     state.winner=data.vincitore?{name:data.vincitore,team:data.team||'',votes:Number(data.voti||0)}:null;
     render();
   }catch(err){
+    rosterReady=false;state.open=false;selected=null;closeConfirm();
+    document.getElementById("voteDock").classList.remove("show");
     state.loading=false;
     document.getElementById('statusText').textContent='Server non raggiungibile';
     document.getElementById('statusBadge').classList.add('closed');
@@ -176,11 +187,11 @@ function render(){
   grid.innerHTML='';
   drivers.forEach((d,index)=>{
     const card=document.createElement('article');
-    card.className='driver-card'+((!state.open||alreadyVoted||!voterId||isSelfVote(d.name))?' disabled':'');
+    card.className='driver-card'+((!canVote()||!state.open||alreadyVoted||!voterId||isSelfVote(d.name))?' disabled':'');
     card.style.setProperty('--team',d.color);
     card.style.animationDelay=(Math.min(index,12)*45)+'ms';
-    card.innerHTML=`<div class="shine"></div><div class="check"><i class="fa-solid fa-check"></i></div><img class="driver-img" src="${d.img}" alt="${d.name}"><div class="number">#${d.number}</div><div class="driver-info"><h3 class="driver-name">${d.name}</h3><div class="team">${d.team}</div></div>`;
-    card.onclick=()=>{if(!state.open||alreadyVoted||!voterId)return;if(isSelfVote(d.name)){alert('Non puoi votare per te stesso.');return;}selectDriver(d,card);};
+    card.innerHTML=`<div class="shine"></div><div class="check"><i class="fa-solid fa-check"></i></div><img class="driver-img" src="${d.img}" alt="${d.name}" onerror="this.style.display='none'"><div class="number">${d.number==null?'': '#'+d.number}</div><div class="driver-info"><h3 class="driver-name">${d.name}</h3><div class="team">${d.team}</div></div>`;
+    card.onclick=()=>{if(!canVote()||!state.open||alreadyVoted||!voterId)return;if(isSelfVote(d.name)){alert('Non puoi votare per te stesso.');return;}selectDriver(d,card);};
     grid.appendChild(card);
   });
 
@@ -191,7 +202,7 @@ function render(){
   }
   document.getElementById('votingArea').style.display='block';
   const notice=document.getElementById('votingNotice');
-  const reason=!voterId?'Identità votante non disponibile: accedi con un account personale per votare.':alreadyVoted?'Hai già votato per questo Round: puoi consultare i candidati, ma non votare di nuovo.':!state.open?'Votazione chiusa: i candidati restano visibili per consultazione.':'';
+  const reason=!canVote()?'Wild Card non convocata: votazione non disponibile.':!voterId?'Identità votante non disponibile: accedi con un account personale per votare.':alreadyVoted?'Hai già votato per questo Round: puoi consultare i candidati, ma non votare di nuovo.':!state.open?'Votazione chiusa: i candidati restano visibili per consultazione.':'';
   notice.textContent=reason;notice.style.display=reason?'block':'none';
   document.getElementById('voteDock').classList.remove('show');
   renderWinner();
@@ -202,13 +213,13 @@ function selectDriver(d,card){
   document.getElementById('driverGrid').classList.add('has-selection');
   document.querySelectorAll('.driver-card').forEach(c=>c.classList.remove('selected'));
   card.classList.add('selected');
-  document.getElementById('dockNumber').textContent='#'+d.number;
+  document.getElementById('dockNumber').textContent=d.number==null?'':'#'+d.number;
   document.getElementById('dockName').textContent=d.name;
   document.getElementById('voteDock').classList.add('show');
 }
 function openConfirm(){
   if(!selected)return;
-  document.getElementById('modalImg').src=selected.img;
+  const mi=document.getElementById('modalImg');mi.style.display='';mi.onerror=()=>mi.style.display='none';mi.src=selected.img;
   document.getElementById('modalName').textContent=selected.name;
   document.getElementById('modalTeam').textContent=`${selected.team} · Voto espresso da ${voterId}`;
   document.getElementById('modal').classList.add('show');
@@ -228,7 +239,7 @@ function launchConfetti(){
   }
 }
 async function confirmVote(){
-  if(!selected||!drivers.some(d=>d.name===selected.name)||!state.open||!voterId||localStorage.getItem(voteKey)==='true')return closeConfirm();
+  if(!canVote()||!selected||!drivers.some(d=>d.name===selected.name)||!state.open||!voterId||localStorage.getItem(voteKey)==='true')return closeConfirm();
   if(isSelfVote(selected.name)){closeConfirm();alert('Non puoi votare per te stesso.');return;}
   const button=document.querySelector('.modal .confirm');
   button.disabled=true;button.textContent='Invio...';
@@ -339,7 +350,7 @@ function renderWinner(){
   box.classList.remove('show');
   if(state.open||!state.winner)return;
   const d=drivers.find(x=>x.name===state.winner.name)||{name:state.winner.name,team:state.winner.team||'Pilota GRCC',img:'assets/pilota.png'};
-  box.innerHTML=`<div class="trophy"><i class="fa-solid fa-trophy"></i></div><img src="${d.img}" alt="${d.name}"><p>Driver of the Day</p><h2>${d.name}</h2><div style="color:#cbd5e1;font-weight:800">${d.team} · ${state.winner.votes} ${state.winner.votes===1?'voto':'voti'}</div>`;
+  box.innerHTML=`<div class="trophy"><i class="fa-solid fa-trophy"></i></div><img src="${d.img}" alt="${d.name}" onerror="this.style.display='none'"><p>Driver of the Day</p><h2>${d.name}</h2><div style="color:#cbd5e1;font-weight:800">${d.team} · ${state.winner.votes} ${state.winner.votes===1?'voto':'voti'}</div>`;
   box.classList.add('show');
 }
 document.getElementById('modal').addEventListener('click',e=>{if(e.target.id==='modal')closeConfirm()});
