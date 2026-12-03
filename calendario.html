@@ -21,7 +21,8 @@
 {"name":"GRCC F1 VITTORIO","team":"Racing Bulls"},{"name":"LILLUPAZZU","team":"Racing Bulls"},
 {"name":"CONDE785","team":"Alpine"},{"name":"PEPPEFLE_IRT","team":"Alpine"},
 {"name":"ICEANT16","team":"Williams"},{"name":"TICXY13","team":"Williams"},
-{"name":"DAVIARCO1999","team":"Haas"},{"name":"BRA_FOSY89","team":"Haas"}
+{"name":"DAVIARCO1999","team":"Haas"},{"name":"BRA_FOSY89","team":"Haas"},
+{"name":"DOMYDEVILS_97","team":"Williams"},{"name":"TOMMI950","team":"","wild":true},{"name":"CAFFARE_91","team":"","wild":true}
 ];
         const GRCC_TEAMS = ["Ferrari","Mercedes","Red Bull","McLaren","Aston Martin","Audi","Cadillac","Racing Bulls","Alpine","Williams","Haas"];
         const F1_POINTS = [25,20,16,14,12,10,9,8,7,6,5,4,3,2,1];
@@ -125,7 +126,7 @@
 
         function driverOptions(selected='') {
             return '<option value="">Seleziona pilota</option>' +
-                GRCC_DRIVERS.map(d => `<option value="${d.name}" ${d.name===selected?'selected':''}>${d.name} · ${d.team}</option>`).join('');
+                GRCC_DRIVERS.map(d => `<option value="${d.name}" ${d.name===selected?'selected':''}>${d.name} · ${d.wild ? "Wild Card" : d.team}</option>`).join('');
         }
 
         function teamOptions(selected='') {
@@ -216,7 +217,8 @@
                 if (pilota) seen.add(pilota);
                 const info = GRCC_DRIVERS.find(d=>d.name===pilota);
                 const teamSelect = r.querySelector('.result-team');
-                const team = info?.team || '';
+                const team = teamSelect.value || info?.team || '';
+                if (pilota && !team) throw new Error('Seleziona la scuderia per '+pilota);
                 return {
                     posizione:i+1,
                     pilota,
@@ -329,8 +331,8 @@
                 const teamSelect = r.querySelector('.result-team');
                 driverSelect.value = saved?.pilota || '';
                 const info = GRCC_DRIVERS.find(d => d.name === driverSelect.value);
-                teamSelect.disabled = true;
-                teamSelect.value = info?.team || '';
+                teamSelect.disabled = !isRaceControl() || !info?.wild;
+                teamSelect.value = saved?.team || info?.team || '';
                 r.querySelector('.result-status').value = saved?.stato || 'CLASSIFICATO';
                 r.querySelector('.result-points').value = saved?.punti ?? (F1_POINTS[i]||0);
             });
@@ -355,7 +357,7 @@
                 const info = GRCC_DRIVERS.find(d => d.name === e.target.value);
 
                 teamSelect.value = info?.team || '';
-                teamSelect.disabled = true;
+                teamSelect.disabled = !isRaceControl() || !info?.wild;
             }
         });
 
@@ -383,6 +385,7 @@
             const row=e.target.closest('.grcc-sprint-row');
             const info=GRCC_DRIVERS.find(d=>d.name===e.target.value);
             row.querySelector('.sprint-team').value=info?.team||'';
+            row.querySelector('.sprint-team').disabled=!isRaceControl() || !info?.wild;
           }
           if(e.target.classList.contains('sprint-status')){
             const row=e.target.closest('.grcc-sprint-row'),i=[...row.parentElement.children].indexOf(row);
@@ -400,6 +403,7 @@
               const row=rows[Number(item.posizione)-1];if(!row)return;
               row.querySelector('.sprint-driver').value=item.pilota;
               row.querySelector('.sprint-team').value=item.team;
+              row.querySelector('.sprint-team').disabled=!isRaceControl() || !GRCC_DRIVERS.find(d=>d.name===item.pilota)?.wild;
               row.querySelector('.sprint-status').value=item.stato;
               row.querySelector('.sprint-points').textContent=item.punti+' pt';
             });
@@ -417,7 +421,9 @@
             if(!pilota)continue;
             if(seen.has(pilota)){alert('Pilota duplicato: '+pilota);return;}seen.add(pilota);
             const info=GRCC_DRIVERS.find(d=>d.name===pilota);
-            risultati.push({posizione:i+1,pilota,team:info?.team||'',stato:row.querySelector('.sprint-status').value});
+            const team=row.querySelector('.sprint-team').value || info?.team || '';
+            if(!team){alert('Seleziona la scuderia per '+pilota);return;}
+            risultati.push({posizione:i+1,pilota,team,stato:row.querySelector('.sprint-status').value});
           }
           if(!risultati.length){alert('Seleziona almeno un pilota Sprint');return;}
           if(!confirm('Pubblicare i risultati Sprint? I punti saranno aggiunti alle classifiche generali.'))return;
