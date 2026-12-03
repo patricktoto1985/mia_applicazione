@@ -170,11 +170,12 @@ const DRIVERS=[
 {"name":"NXS_ODI","team":"Cadillac"},{"name":"KEIDIKID2","team":"Cadillac"},
 {"name":"GRCC F1 VITTORIO","team":"Racing Bulls"},{"name":"LILLUPAZZU","team":"Racing Bulls"},
 {"name":"CONDE785","team":"Alpine"},{"name":"PEPPEFLE_IRT","team":"Alpine"},
-{"name":"ICEANT16","team":"Williams"},{"name":"TICXY13","team":"Williams"},
+{"name":"DOMYDEVILS_97","team":"Williams"},{"name":"ICEANT16","team":"Williams"},{"name":"TICXY13","team":"Williams"},
 {"name":"DAVIARCO1999","team":"Haas"},{"name":"BRA_FOSY89","team":"Haas"}
 ];
 const teams=["Ferrari","Mercedes","Red Bull","McLaren","Aston Martin","Audi","Cadillac","Racing Bulls","Alpine","Williams","Haas"];
 const aliases={"CECCO":"CECCO67_SCAI","GRCCMENDOLIA29":"GIUMEND29","MIKYPOW3R_25":"MIKYPOWER","GRCC VITTORIO_F1_":"GRCC F1 VITTORIO"};
+const wildCards=new Set(['TOMMI950','CAFFARE_91']);
 const roster=new Map(DRIVERS.map(d=>[d.name.toUpperCase(),d]));
 async function grccRequest(action,round){
   let lastError;
@@ -196,7 +197,7 @@ async function grccRequest(action,round){
 }
 async function roundData(round){return grccRequest('results_round',round);}
 function td(tr,text,cls){const el=document.createElement('td');el.textContent=text;if(cls)el.className=cls;tr.appendChild(el)}
-const GRCC_CACHE_KEY='grcc_classifica_piloti_v4_sprint_live';
+const GRCC_CACHE_KEY='grcc_classifica_piloti_v5_wild_card';
 const GRCC_EXCLUDED_DRIVERS=new Set(['TICXY13','MKI-110']);
 let grccLoading=false; // La cache serve solo come ripiego, mai come conferma di sincronizzazione
 function grccDisegnaClassifica(rows, count, failed=0, cached=false){
@@ -228,9 +229,9 @@ async function load(){
    const rows=response.value;if(rows.length)count++;
    for(const row of rows){
     const raw=String(row.pilota||'').trim();if(!raw)continue;
-    const name=aliases[raw.toUpperCase()]||raw;
+    const name=aliases[raw.toUpperCase()]||raw.toUpperCase();
     const info=roster.get(name.toUpperCase());
-    const team=info?.team||String(row.team||'').trim();
+    const team=wildCards.has(name.toUpperCase())?'WILD CARD':(String(row.team||'').trim()||info?.team||'');
     const state=String(row.stato||'CLASSIFICATO').toUpperCase();
     // Squalifica ufficiale TICXY13 (Williams) dal GP Australia, Round 1.
      const disqualifiedAustralia=currentRound===1 && name.toUpperCase()==='TICXY13';
@@ -253,9 +254,9 @@ async function load(){
       if(data.risultati.length)sprintCount++;
       for(const r of data.risultati){
         const raw=String(r.pilota||'').trim();if(!raw)continue;
-        const name=aliases[raw.toUpperCase()]||raw;
+        const name=aliases[raw.toUpperCase()]||raw.toUpperCase();
         const info=roster.get(name.toUpperCase());
-        const team=info?.team||String(r.team||'').trim();
+        const team=wildCards.has(name.toUpperCase())?'WILD CARD':(String(r.team||'').trim()||info?.team||'');
         const pts=Number(r.punti)||0;
         const key=name.toUpperCase();const old=totals.get(key)||{name:info?.name||name,team,points:0};old.points+=pts;totals.set(key,old);
       }
@@ -276,7 +277,8 @@ async function load(){
   }
 if(!totals.size && cached){status.textContent='Risultati salvati · aggiornamento non disponibile';return;}
  if(!totals.size){body.innerHTML='<tr><td colspan="4" style="text-align:center;padding:25px">'+(failed?'Impossibile caricare i risultati dal server.':'Nessun risultato pubblicato.')+'</td></tr>';status.textContent=failed?'Errore collegamento Google Apps Script':'Campionato non ancora iniziato';return;}
- const rows=[...totals.values()].filter(entry=>!GRCC_EXCLUDED_DRIVERS.has(String(entry.name||'').trim().toUpperCase())).sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name,'it'));
+ if(!totals.has('DOMYDEVILS_97'))totals.set('DOMYDEVILS_97',{name:'DOMYDEVILS_97',team:'Williams',points:0});
+  const rows=[...totals.values()].filter(entry=>!GRCC_EXCLUDED_DRIVERS.has(String(entry.name||'').trim().toUpperCase())).sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name,'it'));
  grccSalvaCache(rows,count);
   document.getElementById("grcc-sync-time").textContent="Sincronizzazione completa: "+new Date().toLocaleString("it-IT");
  grccDisegnaClassifica(rows,count,failed);
