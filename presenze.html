@@ -60,7 +60,7 @@
     </div>
     <div class="gpname" id="gp-name">—</div>
     <div class="gpdate" id="gp-date">—</div>
-    <div class="adminnote">Mostra le conferme registrate per il Round selezionato. Le Wild Card compaiono solo se convocate.</div>
+    <div class="adminnote">Mostra le conferme registrate per il Round selezionato. Le Wild Card possono comunicare la disponibilità anche senza convocazione. Le riserve non convocate sono escluse dai contatori delle presenze.</div>
   </div>
 
   <div class="stats">
@@ -155,17 +155,23 @@ async function caricaPresenze(){
     if(!wild.success || !Array.isArray(wild.piloti)) throw new Error('Convocazioni non disponibili');
     if(Number(document.getElementById('round-select').value)!==round)return;
     const convocati=new Map(wild.piloti.filter(x=>x.team).map(x=>[x.nome,x.team]));
-    const elenco=[...new Set([...pilots,...(round>=7?['DOMYDEVILS_97']:[]),...convocati.keys()])];
+    const elenco=[...new Set([...pilots,...(round>=7?['DOMYDEVILS_97']:[]),...(round>=7?wild.piloti.map(x=>x.nome):convocati.keys())])];
     let presenti=0, assenti=0, daConfermare=0;
     list.innerHTML='';
     elenco.forEach(p=>{
       const stato=map.get(p) || 'DA CONFERMARE';
-      if(stato==='PRESENTE') presenti++; else if(stato==='ASSENTE') assenti++; else daConfermare++;
+      const riserva=wild.piloti.find(x=>x.nome===p);
+      if(!riserva || riserva.team){if(stato==='PRESENTE') presenti++; else if(stato==='ASSENTE') assenti++; else daConfermare++;}
       const row=document.createElement('div'); row.className='row';
       const cls=stato==='PRESENTE'?'b-present':stato==='ASSENTE'?'b-absent':'b-pending';
       const label=stato==='PRESENTE'?'✅ PRESENTE':stato==='ASSENTE'?'❌ ASSENTE':'⚠️ DA CONFERMARE';
       const ruolo = p === 'GIANLUCA MAFEZZONI' ? ' <span style="color:#00ffd1;font-size:.70rem;">· COMMENTATORE</span>' : '';
       row.innerHTML=`<div class="pilot">${p}${ruolo}</div><div class="badge ${cls}">${label}</div>`;
+      if(riserva){
+        const detail=document.createElement('small'); detail.style.display='block'; detail.style.color='#aabbd0';
+        detail.textContent='WILD CARD · '+(riserva.team||'Non convocato'); row.firstElementChild.appendChild(detail);
+        row.lastElementChild.textContent=stato==='PRESENTE'?'✅ DISPONIBILE':stato==='ASSENTE'?'❌ NON DISPONIBILE':'⚠️ DA CONFERMARE';
+      }
       list.appendChild(row);
     });
     document.getElementById('count-present').textContent=presenti;
