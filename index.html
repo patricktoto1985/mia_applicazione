@@ -339,6 +339,10 @@
                 <option value="DAGGER74SUN">DAGGER74SUN</option>
 
                 <option value="GIANLUCA MAFEZZONI">GIANLUCA MAFEZZONI</option>
+            
+                <option value="DOMYDEVILS_97">DOMYDEVILS_97</option>
+                <option value="TOMMI950">TOMMI950 · WILD CARD</option>
+                <option value="CAFFARE_91">CAFFARE_91 · WILD CARD</option>
             </select>
             <div style="color:#8fa0b5;font-size:.76rem;margin:-3px 0 13px;line-height:1.35;">
                 Seleziona il tuo profilo. Al primo accesso usa “Crea password personale”.
@@ -550,7 +554,7 @@
                 } else {
                     elementoRuolo.textContent = ruolo === 'PILOTA' && pilota
                         ? `PILOTA · ${pilota}`
-                        : ruolo;
+                        : ruolo === 'WILD CARD' && pilota ? `WILD CARD · ${pilota}` : ruolo;
                 }
             }
             aggiornaVisibilitaGestioneAccount();
@@ -846,7 +850,11 @@
                     <option value="BRA_FOSY89">BRA_FOSY89</option>
                     <option value="CECCO67_SCAI">CECCO67_SCAI</option>
                     <option value="GIANLUCA MAFEZZONI">GIANLUCA MAFEZZONI</option>
-                </select>
+                
+                <option value="DOMYDEVILS_97">DOMYDEVILS_97</option>
+                <option value="TOMMI950">TOMMI950 · WILD CARD</option>
+                <option value="CAFFARE_91">CAFFARE_91 · WILD CARD</option>
+            </select>
 
                 <button id="reset-account-btn" onclick="resetAccountDaApp()" style="width:100%;padding:12px;background:#e10600;border:none;border-radius:8px;color:#fff;font-weight:900;cursor:pointer;text-transform:uppercase;">
                     Reset password
