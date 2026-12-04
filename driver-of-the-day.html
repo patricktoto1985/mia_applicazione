@@ -153,7 +153,7 @@ async function loadState(){
   try{
     const data=await apiGet('dotd_state',{round:ROUND});
     if(!data.success || !Array.isArray(data.wildCards)) throw new Error('Aggiornamento backend DOTD necessario');
-    drivers=[...baseDrivers,...data.wildCards.filter(d=>reserveNames.includes(d.nome)&&Object.hasOwn(teamColors,d.team)).map(d=>({name:d.nome,team:d.team,color:teamColors[d.team],number:null,img:'assets/pilota.png'}))];
+    drivers=[...baseDrivers,...data.wildCards.filter(d=>reserveNames.includes(d.nome)&&Object.hasOwn(teamColors,d.team)).map(d=>({name:d.nome,team:d.team,color:teamColors[d.team],number:d.nome==='CAFFARE_91'?70:null,img:d.nome==='CAFFARE_91'?'assets/CAFFARE_91.webp':'assets/pilota.png'}))];
     rosterReady=true;
     state.loading=false;
     state.open=data.stato==='APERTA';
