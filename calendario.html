@@ -248,6 +248,18 @@
             };
         }
 
+        async function grccPubblicaVerifica_(payload, action) {
+          const response=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)});
+          const ack=await response.json();
+          if(!response.ok||ack.success!==true)throw Error(ack.message||'Salvataggio rifiutato');
+          const check=await fetch(`${SCRIPT_URL}?action=${action}&round=${payload.round}&_=${Date.now()}`,{cache:'no-store'});
+          const saved=await check.json();
+          const norm=r=>[Number(r.posizione),r.pilota,r.team,r.stato,Number(r.punti)];
+          const expected=payload.risultati.map(r=>norm({...r,punti:action==='results_sprint'?(r.stato==='CLASSIFICATO'?(GRCC_SPRINT_PUNTI[r.posizione-1]||0):0):r.punti})).sort((a,b)=>a[0]-b[0]);
+          if(saved.success!==true||JSON.stringify((saved.risultati||[]).map(norm).sort((a,b)=>a[0]-b[0]))!==JSON.stringify(expected))throw Error('Risultati non confermati dal database: controllare prima di riprovare');
+          if(action==='results_round'&&(saved.pole!==payload.pole||saved.giroVeloce!==payload.giroVeloce))throw Error('Pole o giro veloce non confermati');
+          return saved;
+        }
         async function salvaRisultati(idRound, nomePista) {
             if (!isRaceControl()) return;
             try {
@@ -257,15 +269,8 @@
                 if (!confirm(`Pubblicare i risultati ufficiali di ${nomePista}?\n\nLe classifiche e le schede pilota verranno aggiornate.`)) return;
                 const btn = document.querySelector(`#risultati-${idRound} .publish-results-btn`);
                 if(btn) { btn.disabled=true; btn.textContent='PUBBLICAZIONE...'; }
-                await fetch(SCRIPT_URL, {
-                    method:'POST',
-                    mode:'no-cors',
-                    headers:{'Content-Type':'text/plain;charset=utf-8'},
-                    body:JSON.stringify(payload)
-                });
-                await new Promise(r=>setTimeout(r,1400));
-                resultCache[idRound] = payload;
-                alert('✅ Risultati pubblicati su Google Sheets.');
+                resultCache[idRound] = await grccPubblicaVerifica_(payload,'results_round');
+                alert('Risultati verificati su Google Sheets.');
                 await loadRoundResults(idRound, true);
             } catch(err) {
                 alert('❌ ' + err.message);
@@ -399,6 +404,11 @@
             const data=await response.json();if(data.success===false)throw Error(data.message||'Errore server');
             const rows=box.querySelectorAll('.grcc-sprint-row');
             if(id==='r2' && !(data.risultati||[]).length)grccPrecompilaSprintCina_(box);
+            if(id==='r7' && isRaceControl() && data.success===true && !(data.risultati||[]).length){
+              const names=["GIUMEND29", "CECCO67_SCAI", "SICKMIRKO", "DAVIARCO1999", "GRCC F1 VITTORIO", "DAGGER74SUN", "DOMYDEVILS_97", "PEPPEFLE_IRT", "BRA_FOSY89", "MIKYPOWER", "CONDE785", "LRT_KURAMA", "ICEANT16", "SALVOTD91", "BENE20DOMENICO", "RAO-783"];
+              names.forEach((name,i)=>{const row=rows[i];row.querySelector('.sprint-driver').value=name;row.querySelector('.sprint-team').value=GRCC_DRIVERS.find(d=>d.name===name).team;row.querySelector('.sprint-status').value=i>=13?'DNF':'CLASSIFICATO';row.querySelector('.sprint-points').textContent=(GRCC_SPRINT_PUNTI[i]||0)+' pt';});
+              box.querySelector('.grcc-sprint-message').textContent='BOZZA CANADA: verifica e pubblica manualmente.';
+            }
             (data.risultati||[]).forEach(item=>{
               const row=rows[Number(item.posizione)-1];if(!row)return;
               row.querySelector('.sprint-driver').value=item.pilota;
@@ -429,11 +439,9 @@
           if(!confirm('Pubblicare i risultati Sprint? I punti saranno aggiunti alle classifiche generali.'))return;
           const btn=box.querySelector('.publish-results-btn');btn.disabled=true;btn.textContent='INVIO SPRINT...';
           try{
-            // Apps Script accetta text/plain senza preflight; risposta no-cors non leggibile.
-            await fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'sprint_save',adminToken:token,round:Number(id.slice(1)),gp:getGpName(id),risultati})});
-            await new Promise(r=>setTimeout(r,1600));
+            await grccPubblicaVerifica_({action:'sprint_save',adminToken:token,round:Number(id.slice(1)),gp:getGpName(id),risultati},'results_sprint');
             await grccCaricaSprint_(id);
-            alert('Invio effettuato. Verifica il messaggio Sprint pubblicata e i punti nelle classifiche.');
+            alert('Sprint pubblicata e verificata nel database.');
           }catch(e){alert('Errore invio Sprint: '+e.message);}finally{btn.disabled=false;btn.textContent='⚡ PUBBLICA SPRINT';}
         }
     </script>
