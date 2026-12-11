@@ -873,7 +873,7 @@
                         <tr>
     <td class="round-num">R8</td>
     <td class="gp-name">MC Monaco — Monte Carlo</td>
-    <td class="date-cell">11/12/2026</td>
+    <td class="date-cell">Da destinarsi</td>
     <td>
         <span class="status-badge status-tbd">TBD</span>
         <button onclick="toggleRisultati('r8')" style="background: #1a1f2c; border: 1px solid var(--accent-cyan); color: var(--accent-cyan); padding: 2px 6px; border-radius: 4px; cursor: pointer; font-size: 0.75rem; margin-top: 5px; display: block;">Risultati 🏁</button>
@@ -1534,6 +1534,23 @@
             await caricaDatiDalFoglio();
         }
         window.addEventListener('DOMContentLoaded', caricaDatiDalFoglio);
+        async function grccScheduleLoad(){
+          const res=await fetch(SCRIPT_URL+'?action=schedule_list&_='+Date.now(),{cache:'no-store'});
+          const data=await res.json();if(!data.success||!Array.isArray(data.rounds))throw Error('Calendario non disponibile');
+          for(const item of data.rounds){
+            const row=document.getElementById('risultati-r'+item.round)?.previousElementSibling;if(!row)continue;
+            row.querySelector('.date-cell').textContent=item.date?item.date.split('-').reverse().join('/'):'Da destinarsi';
+            const badge=row.querySelector('.status-badge.status-tbd');if(badge)badge.textContent=item.date?'TBD':'RINVIATO';
+            row.querySelectorAll('.grcc-schedule-control').forEach(e=>e.remove());
+            if(isRaceControl()){
+              const b=document.createElement('button');b.className='grcc-schedule-control btn-attendance';b.textContent=item.date?'Rinvia GP':'Imposta nuova data';
+              b.onclick=async()=>{let date=null;if(item.date){if(!confirm('Rinviare questo GP? Le conferme saranno conservate.'))return;}else{date=prompt('Nuova data (AAAA-MM-GG)');if(!date)return;}
+                try{const r=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'schedule_save',round:item.round,date,adminToken:sessionStorage.getItem('grcc_admin_token')||''})});const d=await r.json();if(!d.success)throw Error(d.message||'Errore');await grccScheduleLoad();}catch(e){alert(e.message);}};
+              row.lastElementChild.appendChild(b);
+            }
+          }
+        }
+        window.addEventListener('DOMContentLoaded',()=>grccScheduleLoad().catch(e=>{const el=document.createElement('p');el.textContent='⚠ Calendario dinamico non disponibile: '+e.message;document.querySelector('.card').prepend(el);}));
     </script>
 
 

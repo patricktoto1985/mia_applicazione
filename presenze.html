@@ -109,9 +109,10 @@ const races = [
   ["Abu Dhabi","Yas Marina · Yas Marina Circuit","2027-04-23T21:45:00+02:00"]
 ];
 
+let schedule={};
 function currentRound(){
   const now = Date.now();
-  let idx = races.findIndex(r => new Date(r[2]).getTime() + 3*60*60*1000 > now);
+  let idx = races.map((r,i)=>({i,date:schedule[i+1]})).filter(r=>r.date && new Date(r.date+"T23:59:59").getTime()>now).sort((a,b)=>a.date.localeCompare(b.date))[0]?.i ?? -1;
   if (idx < 0) idx = races.length - 1;
   return idx + 1;
 }
@@ -128,9 +129,10 @@ function fillRounds(){
 
 function updateHeader(round){
   const r=races[round-1];
-  const d=new Date(r[2]);
+  const date=schedule[round];
+  const d=date?new Date(date+"T12:00:00"):null;
   document.getElementById('gp-name').textContent=`Round ${round} · GP ${r[0].toUpperCase()}`;
-  document.getElementById('gp-date').textContent=`${r[1]} · ${d.toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'})} · 21:45`;
+  document.getElementById('gp-date').textContent=d?`${r[1]} · ${d.toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'})} · 21:45`:'RINVIATO · Da destinarsi · Conferme conservate';
 }
 
 async function post(payload){
@@ -182,8 +184,7 @@ async function caricaPresenze(){
   }
 }
 
-fillRounds();
-caricaPresenze();
+(async()=>{try{const r=await fetch(SCRIPT_URL+'?action=schedule_list&_='+Date.now());const d=await r.json();if(!d.success)throw Error('Calendario non disponibile');schedule=Object.fromEntries(d.rounds.map(x=>[x.round,x.date]));fillRounds();await caricaPresenze();}catch(e){document.getElementById('list').textContent='Errore calendario: '+e.message;}})();
 </script>
 
 <!-- GRCC: pulsante torna su, tutte le pagine -->
