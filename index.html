@@ -607,8 +607,8 @@
             </div>
             <div class="rw-info">
                 <div><div class="rw-label">Gara</div><div class="rw-value" id="rw-date">Venerdì 23/10</div></div>
-                <div><div class="rw-label">Orario ufficiale</div><div class="rw-value">21:45</div></div>
-                <div><div class="rw-label">Presenza</div><div class="rw-value">Entro le 19:00</div></div>
+                <div><div class="rw-label">Orario ufficiale</div><div class="rw-value" id="rw-time-official">21:45</div></div>
+                <div><div class="rw-label">Presenza</div><div class="rw-value" id="rw-presence-deadline">Entro le 19:00</div></div>
                 <div><div class="rw-label">Stagione</div><div class="rw-value">2026/27</div></div>
             </div>
             <div class="rw-actions">
@@ -1012,36 +1012,63 @@
 
         function pad(v){ return String(v).padStart(2,'0'); }
         function italianDate(d){
-            return "Venerdì " + pad(d.getDate()) + "/" + pad(d.getMonth()+1);
+            return d.toLocaleDateString("it-IT",{weekday:"long",day:"2-digit",month:"2-digit",timeZone:"Europe/Rome"});
         }
         function longDate(d){
-            return d.toLocaleDateString("it-IT",{day:"numeric",month:"long",year:"numeric"});
+            return d.toLocaleDateString("it-IT",{day:"numeric",month:"long",year:"numeric",timeZone:"Europe/Rome"});
         }
         function setText(id, value){
             const el=document.getElementById(id); if(el) el.textContent=value;
         }
 
+        let schedule = null, loading = false;
+        window.grccScheduleReady = false;
+        function raceTimestamp(date){
+            const utc = new Date(date+'T21:45:00Z');
+            const hour = Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Rome',hour:'2-digit',hourCycle:'h23'}).format(utc));
+            return utc.getTime()-((hour-21+24)%24)*3600000;
+        }
+        async function refreshSchedule(){
+            if(loading)return; loading=true;
+            try{
+                const res=await fetch(SCRIPT_URL+'?action=schedule_list&_='+Date.now(),{cache:'no-store'});
+                const data=await res.json();
+                if(!data.success||!Array.isArray(data.rounds)||data.rounds.length!==races.length)throw Error('Calendario non disponibile');
+                const next=data.rounds.slice().sort((a,b)=>a.round-b.round);
+                if(next.some((r,i)=>Number(r.round)!==i+1||(r.date!==null&&(!/^\d{4}-\d{2}-\d{2}$/.test(r.date)||!Number.isFinite(raceTimestamp(r.date))))))throw Error('Calendario non valido');
+                schedule=next;window.grccScheduleReady=true;
+            }catch(e){window.grccScheduleReady=false;}
+            finally{loading=false;updateRaceCenter();}
+        }
         function updateRaceCenter() {
-            const now = Date.now();
-            // Keep the current race visible until 3 hours after the official start.
-            let idx = races.findIndex(r => new Date(r[3]).getTime() + 3*60*60*1000 > now);
-            if (idx < 0) idx = races.length - 1;
-
-            const r = races[idx];
-            const raceTime = new Date(r[3]).getTime();
-            const weekendStart = raceTime - (24*60*60*1000);
-            const raceEnd = raceTime + (3*60*60*1000);
-
-            setText("rw-round", "🏁 RACE WEEKEND CENTER · ROUND " + (idx+1));
-            window.grccCurrentRound = idx + 1;
-            window.grccCurrentRaceDate = r[3].slice(0,10);
-            if (typeof aggiornaBloccoPresenze === 'function') aggiornaBloccoPresenze();
-            setText("presence-round", "Round " + (idx+1));
-            setText("rw-title", "GP " + (["Australia", "Austria", "Azerbaijan", "Italia", "Olanda", "Ungheria"].includes(r[0]) ? "D'" : "DI ") + r[0].toUpperCase());
-            const dt = new Date(r[3]);
-            setText("rw-sub", r[1] + " · " + r[2] + " · " + longDate(dt));
-            setText("rw-date", italianDate(dt));
-
+            const now=Date.now();
+            const countdown=document.querySelector('.rw-countdown');
+            if(!window.grccScheduleReady){
+                countdown.style.display='none';setText('rw-state','CALENDARIO IN VERIFICA');
+                setText('rw-date','In verifica');setText('rw-time-official','—');setText('rw-presence-deadline','In verifica');
+                aggiornaBloccoPresenze();return;
+            }
+            let idx=schedule.findIndex(r=>r.date===null||raceTimestamp(r.date)+10800000>now);
+            if(idx<0)idx=races.length-1;
+            const r=races[idx], date=schedule[idx].date;
+            const oldRound=window.grccCurrentRound;
+            window.grccCurrentRound=idx+1;window.grccCurrentRaceDate=date;
+            window.grccRacePostponed=date===null;
+            setText('rw-round','🏁 RACE WEEKEND CENTER · ROUND '+(idx+1));
+            setText('presence-round','Round '+(idx+1));
+            setText('rw-title','GP '+(["Australia","Austria","Azerbaijan","Italia","Olanda","Ungheria"].includes(r[0])?"D'":"DI ")+r[0].toUpperCase());
+            aggiornaBloccoPresenze();
+            if(oldRound!==idx+1&&sessionStorage.getItem('grcc_authenticated')==='true')caricaPresenzaRaceCenter();
+            countdown.style.display=date===null?'none':'grid';
+            document.getElementById('rw-state').style.color=date===null?'#ffb700':'';
+            if(date===null){
+                setText('rw-state','⚠ GP RINVIATO');setText('rw-sub',r[1]+' · '+r[2]+' · Nuova data da destinarsi');
+                setText('rw-date','Da destinarsi');setText('rw-time-official','Da definire');setText('rw-presence-deadline','Conferme conservate');return;
+            }
+            const raceTime=raceTimestamp(date), weekendStart=raceTime-86400000,raceEnd=raceTime+10800000;
+            const dt=new Date(raceTime);
+            setText('rw-sub',r[1]+' · '+r[2]+' · '+longDate(dt));setText('rw-date',italianDate(dt));
+            setText('rw-time-official','21:45');setText('rw-presence-deadline','Entro le 19:00');
             let diff = raceTime - now;
             if (now >= raceTime && now < raceEnd) {
                 setText("rw-state","GARA IN CORSO");
@@ -1062,11 +1089,16 @@
             setText("rw-seconds", pad(Math.floor((diff%60000)/1000)));
         }
         updateRaceCenter();
+        refreshSchedule();
+        setInterval(refreshSchedule,30000);
+        window.addEventListener("focus",refreshSchedule);
         setInterval(updateRaceCenter,1000);
     })();
 
     // Blocco delle conferme dalle 19:01 del giorno del GP (fuso Europe/Rome).
     function presenzeBloccate() {
+        if (!window.grccScheduleReady) return true;
+        if (window.grccRacePostponed) return false;
         const dataGP = window.grccCurrentRaceDate;
         if (!dataGP) return false;
         const parti = new Intl.DateTimeFormat('en-GB', {
@@ -1093,12 +1125,12 @@
                 avviso.style.cssText = 'margin-top:8px;font-size:.78rem;font-weight:800;color:#ffb700';
                 titolo.after(avviso);
             }
-            avviso.textContent = bloccate ? '🔒 Conferme chiuse dalle 19:01 (ora italiana)' : 'Conferme modificabili fino alle 19:00 (ora italiana)';
+            avviso.textContent = !window.grccScheduleReady ? 'Calendario in verifica' : window.grccRacePostponed ? 'GP rinviato · conferme conservate e modificabili' : bloccate ? '🔒 Conferme chiuse dalle 19:01 (ora italiana)' : 'Conferme modificabili fino alle 19:00 (ora italiana)';
         }
     }
     // Presenze Race Weekend Center
     async function registraPresenzaRaceCenter(stato) {
-        if (presenzeBloccate()) { aggiornaBloccoPresenze(); alert('Conferme chiuse dalle 19:01 (ora italiana).'); return; }
+        if (presenzeBloccate()) { aggiornaBloccoPresenze(); alert('Conferme non disponibili: verifica calendario o scadenza.'); return; }
         const pilota = sessionStorage.getItem('grcc_pilot') || '';
         const round = window.grccCurrentRound || 1;
         if (!pilota) { alert('Profilo pilota non disponibile. Effettua nuovamente l’accesso.'); return; }
@@ -1118,7 +1150,7 @@
 
 
     async function annullaPresenzaRaceCenter() {
-        if (presenzeBloccate()) { aggiornaBloccoPresenze(); alert('Conferme chiuse dalle 19:01 (ora italiana).'); return; }
+        if (presenzeBloccate()) { aggiornaBloccoPresenze(); alert('Conferme non disponibili: verifica calendario o scadenza.'); return; }
         const pilota = sessionStorage.getItem('grcc_pilot') || '';
         const round = window.grccCurrentRound || 1;
         if (!pilota) { alert('Profilo pilota non disponibile. Effettua nuovamente l’accesso.'); return; }
@@ -1147,13 +1179,14 @@
         const round = window.grccCurrentRound || 1;
         const state = document.getElementById('presence-state');
 
-        if (!pilota || !state) return;
+        if (!pilota || !state || !window.grccScheduleReady) return;
 
         try {
             const result = await postAccount({
                 action: 'presenze_list'
             });
 
+            if (round !== window.grccCurrentRound) return;
             const elenco = Array.isArray(result)
                 ? result
                 : (Array.isArray(result.presenze) ? result.presenze : []);
