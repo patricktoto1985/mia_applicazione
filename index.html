@@ -255,14 +255,6 @@
             cursor: default;
         }
 
-    /* Avviso candidature: solo nella home degli amministratori. */
-    #grcc-candidate-notice[hidden] { display:none !important; }
-    #grcc-candidate-notice { display:flex; flex-wrap:wrap; gap:.4rem 1rem; justify-content:space-between; align-items:center; box-sizing:border-box; width:100%; margin:0 0 16px; padding:13px 16px; border:1px solid #ffc45b; border-radius:12px; background:#251d14; color:#ffe7bd; text-decoration:none; font-weight:800; }
-    #grcc-candidate-notice:hover { background:#312516; }
-    #grcc-candidate-notice:focus-visible { outline:2px solid #fff; outline-offset:3px; }
-    #grcc-candidate-notice .candidate-cta { font-size:.85em; text-decoration:underline; }
-    .grcc-candidate-sr { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
-
     .grcc-notification-control { margin: 14px auto 0; text-align:center; max-width: 440px; }
     #grcc-notification-indicator { display:inline-flex; align-items:center; justify-content:center; gap:9px; padding:10px 17px; border-radius:999px; background:rgba(19,26,38,.94); border:1px solid #64748b; color:#dbe7f5; font-weight:800; font-size:.78rem; cursor:pointer; letter-spacing:.4px; }
     #grcc-notification-indicator i {font-size:1.15rem;}
@@ -600,12 +592,6 @@
 
     <div class="dashboard-container">
 
-        <div id="grcc-candidate-announce" class="grcc-candidate-sr" role="status" aria-live="polite" aria-atomic="true"></div>
-        <a id="grcc-candidate-notice" href="candidature.html" hidden>
-            <span><span aria-hidden="true">🔔</span> <span id="grcc-candidate-count"></span></span>
-            <span class="candidate-cta">Apri Candidature <span aria-hidden="true">→</span></span>
-        </a>
-
         <section class="race-weekend" id="race-weekend-center">
             <div class="rw-top">
                 <div class="rw-kicker"><span id="rw-round">🏁 Race Weekend Center · Round 1</span></div>
@@ -896,7 +882,6 @@
             const monitor = document.getElementById('grcc-drive-monitor');
             if (monitor) monitor.style.display = isAdmin ? 'block' : 'none';
             if (isAdmin) controllaDriveGRCC();
-            window.grccRefreshCandidature?.();
         }
 
         function apriGestioneAccount() {
@@ -1063,8 +1048,10 @@
                 setText('rw-date','In verifica');setText('rw-time-official','—');setText('rw-presence-deadline','In verifica');
                 aggiornaBloccoPresenze();return;
             }
-            let idx=schedule.findIndex(r=>r.date===null||raceTimestamp(r.date)+10800000>now);
-            if(idx<0)idx=races.length-1;
+            const upcoming=schedule.filter(r=>r.date!==null && raceTimestamp(r.date)+10800000>now).sort((a,b)=>a.date.localeCompare(b.date)||a.round-b.round);
+            const postponed=schedule.filter(r=>r.date===null);
+            const latest=schedule.filter(r=>r.date!==null).sort((a,b)=>b.date.localeCompare(a.date)||b.round-a.round);
+            const idx=Number((upcoming[0]||postponed[0]||latest[0]).round)-1;
             const r=races[idx], date=schedule[idx].date;
             const oldRound=window.grccCurrentRound;
             window.grccCurrentRound=idx+1;window.grccCurrentRaceDate=date;
@@ -1113,7 +1100,7 @@
     // Blocco delle conferme dalle 19:01 del giorno del GP (fuso Europe/Rome).
     function presenzeBloccate() {
         if (!window.grccScheduleReady) return true;
-        if (window.grccRacePostponed) return false;
+        if (window.grccRacePostponed) return true;
         const dataGP = window.grccCurrentRaceDate;
         if (!dataGP) return false;
         const parti = new Intl.DateTimeFormat('en-GB', {
@@ -1140,7 +1127,7 @@
                 avviso.style.cssText = 'margin-top:8px;font-size:.78rem;font-weight:800;color:#ffb700';
                 titolo.after(avviso);
             }
-            avviso.textContent = !window.grccScheduleReady ? 'Calendario in verifica' : window.grccRacePostponed ? 'GP rinviato · conferme conservate e modificabili' : bloccate ? '🔒 Conferme chiuse dalle 19:01 (ora italiana)' : 'Conferme modificabili fino alle 19:00 (ora italiana)';
+            avviso.textContent = !window.grccScheduleReady ? 'Calendario in verifica' : window.grccRacePostponed ? 'GP rinviato · conferme conservate, modifiche sospese' : bloccate ? '🔒 Conferme chiuse dalle 19:01 (ora italiana)' : 'Conferme modificabili fino alle 19:00 (ora italiana)';
         }
     }
     // Presenze Race Weekend Center
@@ -1575,84 +1562,6 @@ window.addEventListener('focus', () => {
 })();
 </script>
 
-<script id="grcc-candidate-alert-script">
-(function () {
-    'use strict';
-    const period = 60000;
-    let lastCheck = -Infinity;
-    let active = null;
-    let displayed = 0;
-    let currentSession = '';
-    const banner = document.getElementById('grcc-candidate-notice');
-    const label = document.getElementById('grcc-candidate-count');
-    const live = document.getElementById('grcc-candidate-announce');
-    if (!banner || !label || !live) return;
-
-    function adminSession() {
-        const session = window.sessionStorage;
-        if (session.getItem('grcc_authenticated') !== 'true') return '';
-        if (session.getItem('grcc_role') !== 'DIREZIONE GARA' && session.getItem('grcc_admin') !== 'true') return '';
-        return session.getItem('grcc_admin_token') || '';
-    }
-
-    function show(count) {
-        if (count === displayed) return;
-        displayed = count;
-        const message = count === 1 ? '1 nuova candidatura' : count > 1 ? count + ' nuove candidature' : '';
-        label.textContent = message;
-        live.textContent = message;
-        banner.hidden = !count;
-    }
-
-    async function refresh() {
-        const token = adminSession();
-        if (token !== currentSession) {
-            currentSession = token;
-            lastCheck = -Infinity;
-            if (active) active.abort();
-            active = null;
-            show(0);
-        }
-        if (!token || document.visibilityState === 'hidden' || active || Date.now() - lastCheck < period) return;
-
-        lastCheck = Date.now();
-        const controller = new AbortController();
-        active = controller;
-        const timeout = window.setTimeout(() => controller.abort(), 12000);
-        try {
-            const response = await fetch(SCRIPT_URL, {
-                method: 'POST',
-                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ action: 'candidatura_list', adminToken: token }),
-                cache: 'no-store',
-                signal: controller.signal
-            });
-            if (!response.ok) throw new Error('Candidature non disponibili');
-            const result = await response.json();
-            if (active !== controller || adminSession() !== token) return;
-            if (result?.success !== true || !Array.isArray(result.candidature)) {
-                show(0);
-                return;
-            }
-            // Stesso stato iniziale della pagina Candidature; non conserviamo recapiti.
-            const count = result.candidature.filter(item => item && typeof item === 'object' &&
-                (String(item.stato ?? '').trim().toLowerCase() || 'nuova') === 'nuova').length;
-            show(count);
-        } catch {
-            if (active === controller && adminSession() === token) show(0);
-        } finally {
-            window.clearTimeout(timeout);
-            if (active === controller) active = null;
-        }
-    }
-
-    window.grccRefreshCandidature = refresh;
-    window.addEventListener('focus', refresh);
-    window.addEventListener('pageshow', refresh);
-    document.addEventListener('visibilitychange', refresh);
-    window.setInterval(refresh, period);
-}());
-</script>
 </body>
 </html>
 
