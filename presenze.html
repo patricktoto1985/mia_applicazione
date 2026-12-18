@@ -24,6 +24,7 @@
     .stat{background:#131a26;border:1px solid var(--line);border-radius:14px;padding:14px;text-align:center}.stat strong{display:block;font-size:1.55rem}.stat span{font-size:.72rem;color:var(--muted);font-weight:800;text-transform:uppercase}
     .present strong{color:var(--green)}.absent strong{color:var(--danger)}.pending strong{color:var(--yellow)}
     .list{display:grid;gap:8px}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#131a26;border:1px solid #223047;border-radius:12px;padding:12px 13px}.pilot{font-weight:850;font-size:.92rem}.badge{font-size:.76rem;font-weight:900;border-radius:999px;padding:6px 9px;white-space:nowrap}.b-present{color:#05120f;background:var(--green)}.b-absent{color:#fff;background:#a82931}.b-pending{color:#171100;background:var(--yellow)}
+    .b-missing{color:#fff;background:#a82931}.final-alert{margin:12px 0;padding:13px;border:1px solid #ff6b6b;background:#37161d;border-radius:12px;color:#ffd2d4;line-height:1.55}.final-alert[hidden]{display:none}.group-title{font-size:.82rem;text-transform:uppercase;color:var(--muted);margin:16px 0 2px}.deadline{font-weight:800;color:var(--yellow);margin-top:8px;font-size:.86rem}.pilot{min-width:0;overflow-wrap:anywhere}
     .status{color:var(--muted);text-align:center;padding:20px}.error{color:#ff8080}.adminnote{font-size:.75rem;color:var(--muted);margin-top:10px;text-align:center}
     @media(max-width:520px){.top{align-items:flex-start}.title{font-size:1.15rem}.stats{gap:7px}.stat{padding:11px 6px}.stat strong{font-size:1.3rem}.row{padding:11px}.controls{grid-template-columns:1fr}.refresh{padding:12px}.badge{font-size:.68rem}}
   </style>
@@ -60,7 +61,8 @@
     </div>
     <div class="gpname" id="gp-name">—</div>
     <div class="gpdate" id="gp-date">—</div>
-    <div class="adminnote">Mostra le conferme registrate per il Round selezionato. Le Wild Card possono comunicare la disponibilità anche senza convocazione. Le riserve non convocate sono escluse dai contatori delle presenze.</div>
+    <div class="deadline" id="gp-deadline">—</div>
+    <div class="adminnote" id="gp-note">I conteggi dei GP con regolamento V1.4 riguardano i soli piloti ufficiali. Wild Card e commentatori sono mostrati separatamente.</div>
   </div>
 
   <div class="stats">
@@ -69,6 +71,7 @@
     <div class="stat pending"><strong id="count-pending">0</strong><span>Da confermare</span></div>
   </div>
 
+  <div id="final-alert" class="final-alert" role="status" hidden></div>
   <div id="list" class="list"><div class="status">Caricamento presenze...</div></div>
 </div>
 
@@ -109,7 +112,7 @@ const races = [
   ["Abu Dhabi","Yas Marina · Yas Marina Circuit","2027-04-23T21:45:00+02:00"]
 ];
 
-let schedule={};
+let schedule={}, scheduleInfo={};
 function currentRound(){
   const now = Date.now();
   let idx = races.map((r,i)=>({i,date:schedule[i+1]})).filter(r=>r.date && new Date(r.date+"T23:59:59").getTime()>now).sort((a,b)=>a.date.localeCompare(b.date))[0]?.i ?? -1;
@@ -132,9 +135,52 @@ function updateHeader(round){
   const date=schedule[round];
   const d=date?new Date(date+"T12:00:00"):null;
   document.getElementById('gp-name').textContent=`Round ${round} · GP ${r[0].toUpperCase()}`;
+  const info=scheduleInfo[round]||{};
+  document.getElementById('gp-deadline').textContent=!date?'Votazioni sospese':info.presenceLabel?'Termine voto: '+formatDeadline(info.presenceLabel)+' (ora italiana)':'Termine in verifica';
   document.getElementById('gp-date').textContent=d?`${r[1]} · ${d.toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'})} · 21:45`:'RINVIATO · Da destinarsi · Conferme conservate';
 }
 
+function formatDeadline(label){
+  if(typeof label!=='string'||!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(label))return 'In verifica';
+  const date=new Date(label.slice(0,10)+'T12:00:00Z');
+  return date.toLocaleDateString('it-IT',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric',timeZone:'Europe/Rome'})+' · '+label.slice(11);
+}
+function setCounts(presenti,assenti,daConfermare){
+  document.getElementById('count-present').textContent=presenti;
+  document.getElementById('count-absent').textContent=assenti;
+  document.getElementById('count-pending').textContent=daConfermare;
+}
+function renderAdminRound(data,list) {
+  const groups=[['PILOTA','Piloti ufficiali'],['WILD CARD','Disponibilità Wild Card'],['COMMENTATORE','Telecronaca']];
+  const official=data.piloti.filter(p=>p.ruolo==='PILOTA');
+  const missing=official.filter(p=>p.stato==='NON VOTATO');
+  const disciplinary=data.presenceRule==='V1.4'&&data.closed;
+  setCounts(official.filter(p=>p.stato==='PRESENTE').length,official.filter(p=>p.stato==='ASSENTE').length,missing.length);
+  const warn=document.getElementById('final-alert');
+  warn.hidden=!(disciplinary&&missing.length);
+  warn.textContent=disciplinary&&missing.length?'Mancata votazione · da verificare dalla Direzione Gara: '+missing.map(p=>p.nome).join(', ')+'. Il regolamento prevede esclusione dal GP in programma e squalifica dal GP successivo. Elenco basato sul roster attuale; verificare storico e iscrizioni prima di comunicare i provvedimenti.':'';
+  document.getElementById('gp-deadline').textContent=!data.date?'Votazioni sospese · GP rinviato':(data.closed?'CHIUSA · ':'APERTA · ')+formatDeadline(data.presenceLabel)+' (ora italiana)';
+  document.getElementById('gp-note').textContent='Conteggi solo dei piloti ufficiali. Elenco basato sul roster attuale; non modifica lo storico. Le Wild Card e i commentatori sono separati.';
+  list.replaceChildren();
+  groups.forEach(([role,title])=>{
+    const people=data.piloti.filter(p=>p.ruolo===role).sort((a,b)=>a.nome.localeCompare(b.nome));
+    if(!people.length)return;
+    const h=document.createElement('h2');h.className='group-title';h.textContent=title+' ('+people.length+')';list.append(h);
+    people.forEach(p=>{
+      const row=document.createElement('div');row.className='row';
+      const name=document.createElement('div');name.className='pilot';name.textContent=p.nome;
+      if(role==='WILD CARD'||p.attivo===false){
+        const detail=document.createElement('small');detail.style.cssText='display:block;color:#aabbd0;margin-top:3px';
+        detail.textContent=role==='WILD CARD'?(p.team||'Non convocato')+(p.attivo===false?' · Account non attivato':''):'Account non attivato';name.append(detail);
+      }
+      const badge=document.createElement('div');
+      const present=p.stato==='PRESENTE', absent=p.stato==='ASSENTE', flag=disciplinary&&role==='PILOTA'&&!present&&!absent;
+      badge.className='badge '+(present?'b-present':absent?'b-absent':flag?'b-missing':'b-pending');
+      badge.textContent=present?(role==='WILD CARD'?'DISPONIBILE':'PRESENTE'):absent?(role==='WILD CARD'?'NON DISPONIBILE':'ASSENTE'):flag?'NON HA VOTATO':'DA CONFERMARE';
+      row.append(name,badge);list.append(row);
+    });
+  });
+}
 async function post(payload){
   const res=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)});
   const txt=await res.text();
@@ -146,7 +192,29 @@ async function caricaPresenze(){
   updateHeader(round);
   const list=document.getElementById('list');
   list.innerHTML='<div class="status">Caricamento presenze...</div>';
+  document.getElementById('final-alert').hidden=true;
+  setCounts('—','—','—');
   try{
+    // Refresh calendario per non usare dati vecchi durante un rinvio.
+    const response=await fetch(SCRIPT_URL+'?action=schedule_list&_='+Date.now(),{cache:'no-store'});
+    const cal=await response.json();
+    if(!cal.success||!Array.isArray(cal.rounds))throw Error('Calendario non disponibile');
+    scheduleInfo=Object.fromEntries(cal.rounds.map(x=>[x.round,x]));
+    schedule=Object.fromEntries(cal.rounds.map(x=>[x.round,x.date]));
+    if(Number(document.getElementById('round-select').value)!==round)return;
+    updateHeader(round);
+    // Per le gare rinviate e per la nuova V1.4 viene usato il roster autenticato.
+    // Prima della Spagna manteniamo la visualizzazione storica precedente.
+    const info=scheduleInfo[round];
+    if(!info)throw Error('Round non disponibile');
+    if(info.date===null||info.date>'2026-12-18'){
+      const data=await post({action:'presenze_admin_round',round,adminToken:sessionStorage.getItem('grcc_admin_token')||''});
+      if(!data.success||!Array.isArray(data.piloti))throw Error(data.message||'Riepilogo admin non disponibile');
+      if(Number(document.getElementById('round-select').value)!==round)return;
+      renderAdminRound(data,list);return;
+    }
+    document.getElementById('gp-note').textContent='Visualizzazione storica: le riserve non convocate sono escluse dai contatori.';
+
     const result=await post({action:'presenze_list',adminToken:sessionStorage.getItem('grcc_admin_token')||''});
     if(result && result.success===false) throw new Error(result.message||'Errore server');
     const all = Array.isArray(result) ? result : (Array.isArray(result.presenze) ? result.presenze : []);
@@ -180,11 +248,12 @@ async function caricaPresenze(){
     document.getElementById('count-absent').textContent=assenti;
     document.getElementById('count-pending').textContent=daConfermare;
   }catch(err){
-    list.innerHTML=`<div class="status error">❌ Impossibile caricare le presenze.<br>${err.message||''}</div>`;
+    if(Number(document.getElementById('round-select').value)!==round)return;
+    list.replaceChildren();const e=document.createElement('div');e.className='status error';e.textContent='❌ Impossibile caricare le presenze. '+(err.message||'');list.append(e);
   }
 }
 
-(async()=>{try{const r=await fetch(SCRIPT_URL+'?action=schedule_list&_='+Date.now());const d=await r.json();if(!d.success)throw Error('Calendario non disponibile');schedule=Object.fromEntries(d.rounds.map(x=>[x.round,x.date]));fillRounds();await caricaPresenze();}catch(e){document.getElementById('list').textContent='Errore calendario: '+e.message;}})();
+(async()=>{try{const r=await fetch(SCRIPT_URL+'?action=schedule_list&_='+Date.now());const d=await r.json();if(!d.success)throw Error('Calendario non disponibile');scheduleInfo=Object.fromEntries(d.rounds.map(x=>[x.round,x]));schedule=Object.fromEntries(d.rounds.map(x=>[x.round,x.date]));fillRounds();await caricaPresenze();}catch(e){document.getElementById('list').textContent='Errore calendario: '+e.message;}})();
 </script>
 
 <!-- GRCC: pulsante torna su, tutte le pagine -->

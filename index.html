@@ -1070,6 +1070,9 @@
             const r=races[idx], date=schedule[idx].date;
             const oldRound=window.grccCurrentRound;
             window.grccCurrentRound=idx+1;window.grccCurrentRaceDate=date;
+            window.grccCurrentPresenceDeadline=schedule[idx].presenceDeadline;
+            window.grccCurrentPresenceLabel=schedule[idx].presenceLabel;
+            window.grccCurrentPresenceRule=schedule[idx].presenceRule;
             window.grccRacePostponed=date===null;
             setText('rw-round','🏁 RACE WEEKEND CENTER · ROUND '+(idx+1));
             setText('presence-round','Round '+(idx+1));
@@ -1085,7 +1088,7 @@
             const raceTime=raceTimestamp(date), weekendStart=raceTime-86400000,raceEnd=raceTime+10800000;
             const dt=new Date(raceTime);
             setText('rw-sub',r[1]+' · '+r[2]+' · '+longDate(dt));setText('rw-date',italianDate(dt));
-            setText('rw-time-official','21:45');setText('rw-presence-deadline','Entro le 19:00');
+            setText('rw-time-official','21:45');setText('rw-presence-deadline',grccPresenceLabel());
             let diff = raceTime - now;
             if (now >= raceTime && now < raceEnd) {
                 setText("rw-state","GARA IN CORSO");
@@ -1112,19 +1115,32 @@
         setInterval(updateRaceCenter,1000);
     })();
 
-    // Blocco delle conferme dalle 19:01 del giorno del GP (fuso Europe/Rome).
-    function presenzeBloccate() {
-        if (!window.grccScheduleReady) return true;
-        if (window.grccRacePostponed) return true;
-        const dataGP = window.grccCurrentRaceDate;
-        if (!dataGP) return false;
+    // La scadenza arriva dal server, che rimane l'autorità finale.
+    function grccPresenceDeadline() {
+        const d=window.grccCurrentPresenceDeadline;
+        if(typeof d==='string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(d))return d;
+        const date=window.grccCurrentRaceDate;
+        // Retrocompatibilità soltanto con la Spagna e i round precedenti.
+        return date && date<='2026-12-18' ? date+' 19:01' : null;
+    }
+    function grccPresenceLabel() {
+        const label=window.grccCurrentPresenceLabel || (window.grccCurrentRaceDate && window.grccCurrentRaceDate<='2026-12-18'?window.grccCurrentRaceDate+' 19:00':'');
+        if(!grccPresenceDeadline()||!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(label))return 'In verifica';
+        const date=new Date(label.slice(0,10)+'T12:00:00Z');
+        return date.toLocaleDateString('it-IT',{weekday:'long',day:'2-digit',month:'2-digit',timeZone:'Europe/Rome'})+' · '+label.slice(11);
+    }
+    function grccRomeNow() {
         const parti = new Intl.DateTimeFormat('en-GB', {
             timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit',
             hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
         }).formatToParts(new Date());
         const val = tipo => parti.find(p => p.type === tipo)?.value || '';
-        const oggi = `${val('year')}-${val('month')}-${val('day')}`;
-        return oggi > dataGP || (oggi === dataGP && `${val('hour')}:${val('minute')}` >= '19:01');
+        return `${val('year')}-${val('month')}-${val('day')} ${val('hour')}:${val('minute')}`;
+    }
+    function presenzeBloccate() {
+        if (!window.grccScheduleReady || window.grccRacePostponed) return true;
+        const deadline=grccPresenceDeadline();
+        return !deadline || grccRomeNow()>=deadline;
     }
     function aggiornaBloccoPresenze() {
         const bloccate = presenzeBloccate();
@@ -1142,7 +1158,7 @@
                 avviso.style.cssText = 'margin-top:8px;font-size:.78rem;font-weight:800;color:#ffb700';
                 titolo.after(avviso);
             }
-            avviso.textContent = !window.grccScheduleReady ? 'Calendario in verifica' : window.grccRacePostponed ? 'GP rinviato · conferme conservate, modifiche sospese' : bloccate ? '🔒 Conferme chiuse dalle 19:01 (ora italiana)' : 'Conferme modificabili fino alle 19:00 (ora italiana)';
+            avviso.textContent = !window.grccScheduleReady ? 'Calendario in verifica' : window.grccRacePostponed ? 'GP rinviato · conferme conservate, modifiche sospese' : !grccPresenceDeadline() ? 'Scadenza in verifica · aggiorna l’app' : bloccate ? '🔒 Conferme chiuse · '+grccPresenceLabel()+' (ora italiana)' : 'Vota entro '+grccPresenceLabel()+' (ora italiana)';
         }
     }
     // Presenze Race Weekend Center
@@ -1154,14 +1170,14 @@
         const state = document.getElementById('presence-state');
         if (state) state.textContent = '⏳ REGISTRAZIONE...';
         try {
-            const result = await postAccount({ action:'presenza', round:round, pilota:pilota, stato:stato });
+            const result = await postAccount({ action:'presenza', round:round, pilota:pilota, stato:stato, pilotToken:sessionStorage.getItem('grcc_pilot_token')||'' });
             if (result && result.success === false) throw new Error(result.message || 'Registrazione non riuscita');
             if (state) {
                 state.textContent = stato === 'PRESENTE' ? '✅ PRESENTE' : '❌ ASSENTE';
                 state.style.color = stato === 'PRESENTE' ? '#00ffd1' : '#ff6b6b';
             }
         } catch (err) {
-            if (state) { state.textContent = '⚠️ ERRORE · RIPROVA'; state.style.color = '#ffb700'; }
+            if (state) { state.textContent = '⚠️ '+(err.message||'RIPROVA'); state.style.color = '#ffb700'; }
         }
     }
 
@@ -1176,7 +1192,7 @@
         if (state) { state.textContent = '⏳ ANNULLAMENTO...'; state.style.color = '#ffb700'; }
 
         try {
-            const result = await postAccount({ action:'presenza_annulla', round:round, pilota:pilota });
+            const result = await postAccount({ action:'presenza_annulla', round:round, pilota:pilota, pilotToken:sessionStorage.getItem('grcc_pilot_token')||'' });
             if (result && result.success === false) throw new Error(result.message || 'Annullamento non riuscito');
 
             if (state) {
@@ -1184,7 +1200,7 @@
                 state.style.color = '#ffb700';
             }
         } catch (err) {
-            if (state) { state.textContent = '⚠️ ERRORE · RIPROVA'; state.style.color = '#ffb700'; }
+            if (state) { state.textContent = '⚠️ '+(err.message||'RIPROVA'); state.style.color = '#ffb700'; }
         }
     }
 
