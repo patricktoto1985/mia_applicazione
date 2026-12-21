@@ -339,28 +339,9 @@ img,video,iframe{max-width:100%}
                         <label>Piloti coinvolti / segnalati:</label>
                         <div class="grcc-pilot-help">Seleziona uno o più piloti. Ogni pilota potrà presentare la propria difesa.</div>
                         <div id="reportedPilots" class="grcc-pilot-choices" role="group" aria-label="Piloti coinvolti">
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="SICKMIRKO"><span>SICKMIRKO</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="MIKYPOWER"><span>MIKYPOWER</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="SALVOTD91"><span>SALVOTD91</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="RAO-783"><span>RAO-783</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="BENE20DOMENICO"><span>BENE20DOMENICO</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="LRT_KURAMA"><span>LRT_KURAMA</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="FRA319153"><span>FRA319153</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="GIUMEND29"><span>GIUMEND29</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="TOTO&#x27;F1"><span>TOTO&#x27;F1</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="DANIELE251191"><span>DANIELE251191</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="NXS_ODI"><span>NXS_ODI</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="KEIDIKID2"><span>KEIDIKID2</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="GRCC F1 VITTORIO"><span>GRCC F1 VITTORIO</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="LILLUPAZZU"><span>LILLUPAZZU</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="CONDE785"><span>CONDE785</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="PEPPEFLE_IRT"><span>PEPPEFLE_IRT</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="ICEANT16"><span>ICEANT16</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="DAVIARCO1999"><span>DAVIARCO1999</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="BRA_FOSY89"><span>BRA_FOSY89</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="CECCO67_SCAI"><span>CECCO67_SCAI</span></label>
-  <label class="grcc-pilot-option"><input type="checkbox" name="reportedPilots" value="DAGGER74SUN"><span>DAGGER74SUN</span></label>
+                          <div class="grcc-pilot-help" role="status">Caricamento piloti...</div>
                         </div>
+                        <button type="button" id="grccRicaricaRoster" style="width:auto;background:#243449;color:white;border:1px solid #39516d;border-radius:8px;padding:8px 12px;margin:6px 0;cursor:pointer">Aggiorna elenco piloti</button>
                         <div id="reportedPilotsCount" class="grcc-pilot-help" aria-live="polite">Nessun pilota selezionato</div>
                     </div>
                 </div>
@@ -379,7 +360,7 @@ img,video,iframe{max-width:100%}
                     <div id="uploadProgress" class="upload-progress">⏳ Invio in corso... non chiudere la pagina.</div>
                 </div>
 
-                <button type="submit" class="submit-btn" id="submitComplaint">Invia Reclamo alla Direzione Gara 📁</button>
+                <button type="submit" class="submit-btn" id="submitComplaint" disabled>Invia Reclamo alla Direzione Gara 📁</button>
             </form>
         </div>
 
@@ -438,16 +419,54 @@ document.addEventListener('DOMContentLoaded', () => {
         reporter.readOnly = true;
     }
 
-    document.querySelectorAll('input[name="reportedPilots"]').forEach(el=>el.addEventListener('change',()=>{
-      const n=document.querySelectorAll('input[name="reportedPilots"]:checked').length;
-      document.getElementById('reportedPilotsCount').textContent=n?n+' pilota/i selezionato/i':'Nessun pilota selezionato';
-    }));
+    document.getElementById('reportedPilots').addEventListener('change',grccContaPilotiReclamo);
+    document.getElementById('grccRicaricaRoster').addEventListener('click',grccCaricaRosterReclami);
+    grccCaricaRosterReclami();
     caricaReclamiRicevuti();
     if (utenteDirezioneGara()) {
         caricaReclamiDirezioneGara();
     }
 });
 
+let grccRosterReclamiPronto=false;
+let grccRosterReclamiBusy=false;
+let grccReclamoInvio=false;
+function grccContaPilotiReclamo(){
+  const n=document.querySelectorAll('input[name="reportedPilots"]:checked').length;
+  document.getElementById('reportedPilotsCount').textContent=n?n+' pilota/i selezionato/i':'Nessun pilota selezionato';
+}
+async function grccCaricaRosterReclami(){
+  if(grccRosterReclamiBusy||grccReclamoInvio)return;
+  grccRosterReclamiBusy=true;grccRosterReclamiPronto=false;
+  const box=document.getElementById('reportedPilots');
+  const btn=document.getElementById('submitComplaint');
+  const reload=document.getElementById('grccRicaricaRoster');
+  const selections=new Set(Array.from(box.querySelectorAll('input:checked')).map(e=>e.value));
+  btn.disabled=true;reload.disabled=true;
+  box.textContent='Caricamento piloti...';grccContaPilotiReclamo();
+  try{
+    const response=await fetch(RECLAMI_SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'complaint_roster'})});
+    if(!response.ok)throw Error('Errore HTTP '+response.status);
+    const data=await response.json();
+    if(!data.success||!Array.isArray(data.piloti))throw Error(data.message||'Elenco non disponibile');
+    const me=String(sessionStorage.getItem('grcc_pilot')||'').trim().toUpperCase();
+    const seen=new Set();
+    box.replaceChildren();
+    for(const p of data.piloti){
+      const nome=String(p.pilota||'').trim(),ruolo=String(p.ruolo||'').trim().toUpperCase();
+      if(!nome||!['PILOTA','WILD CARD'].includes(ruolo)||nome.toUpperCase()===me||seen.has(nome.toUpperCase()))continue;
+      seen.add(nome.toUpperCase());
+      const label=document.createElement('label');label.className='grcc-pilot-option';
+      const input=document.createElement('input');input.type='checkbox';input.name='reportedPilots';input.value=nome;input.checked=selections.has(nome);
+      const span=document.createElement('span');span.textContent=nome+(ruolo==='WILD CARD'?' · Wild Card':'');
+      label.append(input,span);box.appendChild(label);
+    }
+    if(!seen.size)throw Error('Nessun pilota selezionabile');
+    grccRosterReclamiPronto=true;
+    grccContaPilotiReclamo();
+  }catch(e){box.textContent='Elenco piloti non disponibile. Premi Aggiorna elenco piloti per riprovare.';}
+  finally{grccRosterReclamiBusy=false;reload.disabled=false;btn.disabled=!grccRosterReclamiPronto;}
+}
 function aggiornaVideoSelezionato() {
     const file = document.getElementById('videoFile').files[0];
     document.getElementById('fileStatus').textContent = file
@@ -466,6 +485,7 @@ function leggiFileBase64(file) {
 
 async function salvaReclamo(event) {
     event.preventDefault();
+    if(!grccRosterReclamiPronto||grccReclamoInvio){alert('Attendi il caricamento dei piloti.');return;}
 
     const link = document.getElementById('videoUrl').value.trim();
     const file = document.getElementById('videoFile').files[0];
@@ -487,6 +507,8 @@ async function salvaReclamo(event) {
 
     const btn=document.getElementById('submitComplaint');
     const progress=document.getElementById('uploadProgress');
+    grccReclamoInvio=true;
+    document.getElementById('grccRicaricaRoster').disabled=true;
     btn.disabled=true;
     btn.textContent='INVIO IN CORSO...';
     progress.style.display='block';
@@ -526,7 +548,9 @@ async function salvaReclamo(event) {
     } catch(err) {
         alert('❌ '+err.message);
     } finally {
-        btn.disabled=false;
+        grccReclamoInvio=false;
+        document.getElementById('grccRicaricaRoster').disabled=false;
+        btn.disabled=!grccRosterReclamiPronto;
         btn.textContent='Invia Reclamo alla Direzione Gara 📁';
         progress.style.display='none';
     }
