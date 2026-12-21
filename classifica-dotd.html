@@ -263,7 +263,10 @@ body:before{
 .gp-winner img{width:62px;height:62px;border-radius:14px;object-fit:contain;background:#080b12}
 .gp-winner strong{display:block;text-transform:uppercase}
 .gp-winner span{color:var(--muted);font-size:.75rem}
-.no-result{color:var(--muted);font-style:italic}
+.no-result{color:var(--muted);font-style:italic;line-height:1.55;position:relative;z-index:2;overflow-wrap:anywhere}
+.no-result.status-postponed{color:#ffb700;font-style:normal;font-weight:800}
+.no-result.status-unawarded{color:#e2e8f0;font-style:normal;font-weight:800}
+.no-result .status-detail{display:block;color:var(--muted);font-size:.82rem;font-weight:400;margin-top:5px}
 .empty{padding:35px;text-align:center;color:var(--muted)}
 .empty i{font-size:3rem;color:var(--gold);margin-bottom:15px}
 @keyframes fadeUp{from{opacity:0;transform:translateY(25px)}to{opacity:1;transform:none}}
@@ -314,7 +317,7 @@ body:before{
       <h2>Classifica generale</h2>
       <p>Ogni vittoria Driver of the Day vale un riconoscimento.</p>
     </div>
-    <div class="badge" id="completedBadge">0 GP COMPLETATI</div>
+    <div class="badge" id="completedBadge">0 VOTAZIONI CHIUSE</div>
   </div>
 
   <div id="podium" class="podium"></div>
@@ -371,6 +374,45 @@ async function fetchOfficialResults(){
   return data.gare;
 }
 
+// Il calendario è letto dal backend: un rinvio può essere revocato senza modificare questo file.
+async function fetchOfficialSchedule(){
+  const response=await fetch(`${SCRIPT_URL}?action=schedule_list&_=${Date.now()}`,{cache:'no-store'});
+  if(!response.ok)throw new Error('Calendario non disponibile');
+  const data=await response.json();
+  if(!data.success||!Array.isArray(data.rounds))throw new Error('Calendario non disponibile');
+  const schedule=new Map();
+  data.rounds.forEach(r=>{
+    const round=Number(r.round);
+    if(Number.isInteger(round)&&round>=1&&round<=gps.length&&(r.date===null||typeof r.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)))schedule.set(round,r.date);
+  });
+  return schedule;
+}
+function romeDateTime(now=new Date()){
+  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);
+  const v=type=>parts.find(p=>p.type===type)?.value||'';
+  return `${v('year')}-${v('month')}-${v('day')} ${v('hour')}:${v('minute')}`;
+}
+function getArchiveStatus(row,winner,date,now){
+  if(winner)return 'winner';
+  if(date===null)return 'postponed';
+  const state=String(row?.stato||'').trim().toUpperCase();
+  if(state==='APERTA')return 'voting';
+  if(typeof date==='string'&&now<date+' 21:45')return 'upcoming';
+  // Nel foglio DOTD_Gare, le gare mai chiuse hanno il campo Voti VUOTO;
+  // chiudiVotazioneDOTD scrive esplicitamente il numero 0 se nessuno ha votato.
+  // Non convertire celle vuote/null in zero: ne risulterebbero false assegnazioni.
+  const explicitZero=row?.voti===0||(typeof row?.voti==='string'&&row.voti.trim()==='0');
+  if(state==='CHIUSA'&&explicitZero)return 'unawarded';
+  return 'pending';
+}
+const archiveStatusLabels={
+  postponed:{icon:'fa-solid fa-calendar-xmark',label:'GP rinviato',detail:'Nuova data da destinarsi'},
+  unawarded:{icon:'fa-solid fa-ban',label:'Driver of the Day non assegnato',detail:'Votazione chiusa · 0 voti'},
+  upcoming:{icon:'fa-regular fa-clock',label:'In attesa della gara'},
+  voting:{icon:'fa-solid fa-check-to-slot',label:'Votazione in corso'},
+  pending:{icon:'fa-regular fa-clock',label:'Risultato non ancora disponibile'}
+};
+
 function driverByName(name){
   return drivers.find(d=>d.name===name) || {
     name, number:"-", team:"Pilota GRCC", img:"assets/pilota.png", color:"#777"
@@ -381,7 +423,11 @@ async function loadData(){
   const archive=document.getElementById('archive');
   archive.innerHTML='<div class="empty">Caricamento risultati ufficiali da Google Sheets…</div>';
   try{
-    const official=await fetchOfficialResults();
+    const [official,schedule]=await Promise.all([
+      fetchOfficialResults(),
+      fetchOfficialSchedule().catch(err=>{console.warn('Calendario DOTD:',err);return new Map();})
+    ]);
+    const now=romeDateTime();
     const wins={};
     const results=gps.map((gp,index)=>{
       const round=index+1;
@@ -389,7 +435,7 @@ async function loadData(){
       const winner=row&&String(row.stato||'').trim().toUpperCase()==='CHIUSA'&&String(row.vincitore||'').trim()
         ? {name:String(row.vincitore).trim(),votes:Number(row.voti)||0}:null;
       if(winner)wins[winner.name]=(wins[winner.name]||0)+1;
-      return {round,gp,winner};
+      return {round,gp,winner,status:getArchiveStatus(row,winner,schedule.get(round),now)};
     });
     // Include eventuali vincitori storici non più presenti nella lista piloti attuale.
     const ranking=[...drivers,...Object.keys(wins).filter(name=>!drivers.some(d=>d.name===name)).map(driverByName)]
@@ -398,7 +444,8 @@ async function loadData(){
     renderPodium(ranking);
     renderRanking(ranking);
     renderArchive(results);
-    document.getElementById('completedBadge').textContent=`${results.filter(r=>r.winner).length} GP COMPLETATI`;
+    const closed=results.filter(r=>r.status==='winner'||r.status==='unawarded').length;
+    document.getElementById('completedBadge').textContent=closed===1?'1 VOTAZIONE CHIUSA':`${closed} VOTAZIONI CHIUSE`;
   }catch(err){
     console.error('Albo DOTD:',err);
     archive.innerHTML='<div class="empty">Impossibile leggere i risultati ufficiali. Riprova aggiornando la pagina.</div>';
@@ -462,10 +509,12 @@ function renderArchive(results){
   const box=document.getElementById("archive");
   box.innerHTML=results.map(r=>{
     if(!r.winner){
+      const status=r.status||'pending';
+      const msg=archiveStatusLabels[status]||archiveStatusLabels.pending;
       return `<article class="gp">
         <div class="round">Round ${r.round}</div>
         <div class="gp-name">${r.gp}</div>
-        <div class="no-result"><i class="fa-regular fa-clock"></i> Risultato non ancora disponibile</div>
+        <div class="no-result status-${status}"><i class="${msg.icon}" aria-hidden="true"></i> ${msg.label}${msg.detail?`<span class="status-detail">${msg.detail}</span>`:''}</div>
       </article>`;
     }
     const d=driverByName(r.winner.name);
