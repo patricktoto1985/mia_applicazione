@@ -105,7 +105,9 @@
    .punti { grid-column:3; grid-row:1/3; }
   }
 
-/* GRCC: correzione centratura e larghezza effettiva su mobile */
+.ex-pilot-badge{display:block;width:max-content;max-width:100%;margin-top:5px;padding:3px 7px;border-radius:5px;background:#283344;color:#c9d3e2;border:1px solid #495a70;font-size:.66rem;font-weight:800;letter-spacing:.3px;line-height:1.3}
+.roster-note{font-size:.82rem;line-height:1.45;color:#a9bad0;margin:0 0 15px}
+ /* GRCC: correzione centratura e larghezza effettiva su mobile */
 *, *::before, *::after { box-sizing: border-box; }
 @media (max-width:640px) {
   html,body { width:100%; max-width:100%; overflow-x:clip; }
@@ -139,6 +141,7 @@
             <div class="status-text" role="status" aria-live="polite">GRCCF1ESPORTS — Stagione 2026/27 — Caricamento in corso</div>
             <div class="sync-controls"><button id="grcc-refresh" type="button">↻ Aggiorna classifica</button><span id="grcc-sync-time"></span></div>
             
+            <p class="roster-note">Scuderie aggiornate dal GP di Monaco (29/12/2026). Gli ex piloti mantengono i punti già conquistati e l’ultima scuderia.</p>
             <div class="table-responsive">
                 <table>
                     <thead>
@@ -162,12 +165,12 @@
 const SCRIPT_URL='https://script.google.com/macros/s/AKfycbz30o3f7QkmijHWpQgwInJMIcIujmO_F070OwXhqbKnQidHdJC4iLa-rQZy0WzsN9buuA/exec';
 const DRIVERS=[
 {"name":"SICKMIRKO","team":"Ferrari"},{"name":"MIKYPOWER","team":"Ferrari"},
-{"name":"SALVOTD91","team":"Mercedes"},{"name":"MKI-110","team":"Mercedes"},
+{"name":"SALVOTD91","team":"Racing Bulls"},{"name":"MKI-110","team":"Mercedes"},
 {"name":"RAO-783","team":"Red Bull"},{"name":"BENE20DOMENICO","team":"Red Bull"},
 {"name":"LRT_KURAMA","team":"McLaren"},{"name":"FRA319153","team":"McLaren"},
 {"name":"DAGGER74SUN","team":"Aston Martin"},{"name":"GIUMEND29","team":"Aston Martin"},
 {"name":"CECCO67_SCAI","team":"Audi"},{"name":"DANIELE251191","team":"Audi"},
-{"name":"NXS_ODI","team":"Cadillac"},{"name":"KEIDIKID2","team":"Cadillac"},
+{"name":"NXS_ODI","team":"Cadillac"},{"name":"KEIDIKID2","team":"Alpine"},
 {"name":"GRCC F1 VITTORIO","team":"Racing Bulls"},{"name":"LILLUPAZZU","team":"Racing Bulls"},
 {"name":"CONDE785","team":"Alpine"},{"name":"PEPPEFLE_IRT","team":"Alpine"},
 {"name":"DOMYDEVILS_97","team":"Williams"},{"name":"ICEANT16","team":"Williams"},{"name":"TICXY13","team":"Williams"},
@@ -199,11 +202,28 @@ async function roundData(round){return grccRequest('results_round',round);}
 function td(tr,text,cls){const el=document.createElement('td');el.textContent=text;if(cls)el.className=cls;tr.appendChild(el)}
 const GRCC_CACHE_KEY='grcc_classifica_piloti_v5_wild_card';
 const GRCC_EXCLUDED_DRIVERS=new Set(['TICXY13','MKI-110']);
+// Cambio line-up dal recupero Monaco, senza alterare i risultati storici.
+const GRCC_EX_MONACO=new Set(['LILLUPAZZU','LRT_KURAMA','FRA319153','PEPPEFLE_IRT','NXS_ODI']);
+const GRCC_TRANSFER_MONACO=new Map([['SALVOTD91','Racing Bulls'],['KEIDIKID2','Alpine']]);
+function grccTeamClassifica(name,recordedTeam){
+  const key=String(name||'').trim().toUpperCase();
+  if(wildCards.has(key))return 'WILD CARD';
+  if(GRCC_EX_MONACO.has(key))return roster.get(key)?.team||recordedTeam||'';
+  return GRCC_TRANSFER_MONACO.get(key)||recordedTeam||roster.get(key)?.team||'';
+}
 let grccLoading=false; // La cache serve solo come ripiego, mai come conferma di sincronizzazione
 function grccDisegnaClassifica(rows, count, failed=0, cached=false){
  const body=document.querySelector('tbody'),status=document.querySelector('.status-text');
  body.replaceChildren();
- rows.filter(entry=>!GRCC_EXCLUDED_DRIVERS.has(String(entry.name||'').trim().toUpperCase())).forEach((entry,i)=>{const tr=document.createElement('tr');td(tr,i+1,'race-num');td(tr,entry.name,'pilot-name');td(tr,entry.team,'team-cell');td(tr,entry.points,'punti');body.appendChild(tr)});
+ rows.filter(entry=>!GRCC_EXCLUDED_DRIVERS.has(String(entry.name||'').trim().toUpperCase())).forEach((entry,i)=>{
+  const tr=document.createElement('tr'),key=String(entry.name||'').trim().toUpperCase();
+  td(tr,i+1,'race-num');td(tr,entry.name,'pilot-name');
+  if(GRCC_EX_MONACO.has(key)){
+    const badge=document.createElement('span');badge.className='ex-pilot-badge';badge.textContent='EX PILOTA';
+    tr.lastElementChild.appendChild(badge);
+  }
+  td(tr,grccTeamClassifica(key,entry.team),'team-cell');td(tr,entry.points,'punti');body.appendChild(tr);
+ });
  status.textContent=`GRCCF1ESPORTS — 2026/27 — ${count} GP pubblicati${failed?' · '+failed+' richieste non riuscite':''}${cached?' · dati salvati':''}`;
 }
 function grccLeggiCache(){try{const v=JSON.parse(localStorage.getItem(GRCC_CACHE_KEY)||'null');return v&&Array.isArray(v.rows)&&Number.isFinite(v.time)?v:null;}catch(e){return null;}}
