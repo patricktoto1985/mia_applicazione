@@ -24,6 +24,21 @@
 {"name":"DAVIARCO1999","team":"Haas"},{"name":"BRA_FOSY89","team":"Haas"},
 {"name":"DOMYDEVILS_97","team":"Williams"},{"name":"TOMMI950","team":"","wild":true},{"name":"CAFFARE_91","team":"","wild":true}
 ];
+        const GRCC_EX_MONACO=['LILLUPAZZU','LRT_KURAMA','FRA319153','PEPPEFLE_IRT','NXS_ODI','MKI-110','TICXY13'];
+        const GRCC_TEAM_MONACO={'SALVOTD91':'Racing Bulls','KEIDIKID2':'Alpine'};
+        function grccRosterRound(id){
+            const r=Number(String(id||'').replace(/^r/,''));
+            if(r!==8&&r<10)return GRCC_DRIVERS;
+            return GRCC_DRIVERS.filter(d=>!GRCC_EX_MONACO.includes(d.name)).map(d=>({...d,team:GRCC_TEAM_MONACO[d.name]||d.team}));
+        }
+        function grccDriverRound(name,id){return grccRosterRound(id).find(d=>d.name===name)||GRCC_DRIVERS.find(d=>d.name===name);}
+        function grccEditorRound(row){return row.closest('tr[id^="risultati-"]')?.id.replace('risultati-','')||'';}
+        function grccSetDriver(select,name){
+            select.value=name||'';
+            if(name&&!select.value){
+                const option=document.createElement('option');option.value=name;option.textContent=name+' (storico)';select.appendChild(option);select.value=name;
+            }
+        }
         const GRCC_TEAMS = ["Ferrari","Mercedes","Red Bull","McLaren","Aston Martin","Audi","Cadillac","Racing Bulls","Alpine","Williams","Haas"];
         const F1_POINTS = [25,20,16,14,12,10,9,8,7,6,5,4,3,2,1];
         const resultCache = {};
@@ -148,9 +163,9 @@
                 ?.replace('⚡ SPRINT','').replace(/^[A-Z]{2}\s+/,'').trim() || idRound.toUpperCase();
         }
 
-        function driverOptions(selected='') {
+        function driverOptions(selected='',id='') {
             return '<option value="">Seleziona pilota</option>' +
-                GRCC_DRIVERS.map(d => `<option value="${d.name}" ${d.name===selected?'selected':''}>${d.name} · ${d.wild ? "Wild Card" : d.team}</option>`).join('');
+                grccRosterRound(id).map(d => `<option value="${d.name}" ${d.name===selected?'selected':''}>${d.name} · ${d.wild ? "Wild Card" : d.team}</option>`).join('');
         }
 
         function teamOptions(selected='') {
@@ -169,7 +184,7 @@
                 <div class="race-result-row" data-index="${i}">
                     <div class="position-box">${i+1}°</div>
                     <div class="driver-team-wrap">
-                        <select class="result-driver" ${readonly?'disabled':''}>${driverOptions()}</select>
+                        <select class="result-driver" ${readonly?'disabled':''}>${driverOptions("",idRound)}</select>
                         <select class="result-team" disabled>${teamOptions()}</select>
                     </div>
                     <select class="result-status" ${readonly?'disabled':''}>
@@ -193,10 +208,10 @@
 
                     <div class="special-awards">
                         <label>🟣 Pole position
-                            <select class="pole-driver" ${readonly?'disabled':''}>${driverOptions()}</select>
+                            <select class="pole-driver" ${readonly?'disabled':''}>${driverOptions("",idRound)}</select>
                         </label>
                         <label>⚡ Giro veloce
-                            <select class="fastest-driver" ${readonly?'disabled':''}>${driverOptions()}</select>
+                            <select class="fastest-driver" ${readonly?'disabled':''}>${driverOptions("",idRound)}</select>
                         </label>
                     </div>
 
@@ -239,7 +254,7 @@
                 const pilota = r.querySelector('.result-driver').value;
                 if (pilota && seen.has(pilota)) throw new Error(`Il pilota ${pilota} è stato inserito più di una volta.`);
                 if (pilota) seen.add(pilota);
-                const info = GRCC_DRIVERS.find(d=>d.name===pilota);
+                const info = grccDriverRound(pilota,idRound);
                 const teamSelect = r.querySelector('.result-team');
                 const team = teamSelect.value || info?.team || '';
                 if (pilota && !team) throw new Error('Seleziona la scuderia per '+pilota);
@@ -351,8 +366,8 @@
         function populateResultForm(idRound, data) {
             const row = document.getElementById(`risultati-${idRound}`);
             if (!row) return;
-            row.querySelector('.pole-driver').value = data.pole || '';
-            row.querySelector('.fastest-driver').value = data.giroVeloce || '';
+            grccSetDriver(row.querySelector('.pole-driver'),data.pole);
+            grccSetDriver(row.querySelector('.fastest-driver'),data.giroVeloce);
             row.querySelector('.race-duration').value = data.durata || '';
             row.querySelector('.race-weather').value = data.meteo || '';
             row.querySelector('.race-sc').value = data.safetyCar || 0;
@@ -365,8 +380,8 @@
                 const saved = data.risultati[i];
                 const driverSelect = r.querySelector('.result-driver');
                 const teamSelect = r.querySelector('.result-team');
-                driverSelect.value = saved?.pilota || '';
-                const info = GRCC_DRIVERS.find(d => d.name === driverSelect.value);
+                grccSetDriver(driverSelect,saved?.pilota);
+                const info = grccDriverRound(driverSelect.value,idRound);
                 teamSelect.disabled = !isRaceControl() || !info?.wild;
                 teamSelect.value = saved?.team || info?.team || '';
                 r.querySelector('.result-status').value = saved?.stato || 'CLASSIFICATO';
@@ -390,7 +405,7 @@
             if(e.target.classList.contains('result-driver')) {
                 const r = e.target.closest('.race-result-row');
                 const teamSelect = r.querySelector('.result-team');
-                const info = GRCC_DRIVERS.find(d => d.name === e.target.value);
+                const info = grccDriverRound(e.target.value,grccEditorRound(r));
 
                 teamSelect.value = info?.team || '';
                 teamSelect.disabled = !isRaceControl() || !info?.wild;
@@ -403,7 +418,7 @@
         function grccSprintEditorHtml_(id,readonly){
           const rows=GRCC_DRIVERS.map((_,i)=>`<div class="race-result-row grcc-sprint-row">
             <div class="position-box">${i+1}°</div>
-            <div class="driver-team-wrap"><select class="sprint-driver" ${readonly?'disabled':''}>${driverOptions()}</select><select class="sprint-team" disabled>${teamOptions()}</select></div>
+            <div class="driver-team-wrap"><select class="sprint-driver" ${readonly?'disabled':''}>${driverOptions("",id)}</select><select class="sprint-team" disabled>${teamOptions()}</select></div>
             <select class="sprint-status" ${readonly?'disabled':''}><option>CLASSIFICATO</option><option>DNF</option><option>DNS</option><option>DSQ</option></select>
             <div class="sprint-points">${GRCC_SPRINT_PUNTI[i]||0} pt</div>
           </div>`).join('');
@@ -419,7 +434,7 @@
         document.addEventListener('change',e=>{
           if(e.target.classList.contains('sprint-driver')){
             const row=e.target.closest('.grcc-sprint-row');
-            const info=GRCC_DRIVERS.find(d=>d.name===e.target.value);
+            const info=grccDriverRound(e.target.value,grccEditorRound(row));
             row.querySelector('.sprint-team').value=info?.team||'';
             row.querySelector('.sprint-team').disabled=!isRaceControl() || !info?.wild;
           }
@@ -442,7 +457,7 @@
             }
             (data.risultati||[]).forEach(item=>{
               const row=rows[Number(item.posizione)-1];if(!row)return;
-              row.querySelector('.sprint-driver').value=item.pilota;
+              grccSetDriver(row.querySelector('.sprint-driver'),item.pilota);
               row.querySelector('.sprint-team').value=item.team;
               row.querySelector('.sprint-team').disabled=!isRaceControl() || !GRCC_DRIVERS.find(d=>d.name===item.pilota)?.wild;
               row.querySelector('.sprint-status').value=item.stato;
@@ -461,7 +476,7 @@
             const pilota=row.querySelector('.sprint-driver').value;
             if(!pilota)continue;
             if(seen.has(pilota)){alert('Pilota duplicato: '+pilota);return;}seen.add(pilota);
-            const info=GRCC_DRIVERS.find(d=>d.name===pilota);
+            const info=grccDriverRound(pilota,id);
             const team=row.querySelector('.sprint-team').value || info?.team || '';
             if(!team){alert('Seleziona la scuderia per '+pilota);return;}
             risultati.push({posizione:i+1,pilota,team,stato:row.querySelector('.sprint-status').value});
