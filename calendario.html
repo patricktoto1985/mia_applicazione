@@ -78,6 +78,30 @@
                 team:GRCC_DRIVERS.find(d=>d.name===pilota)?.team||'',
                 punti:stato==='DNF'?0:(F1_POINTS[i]||0),stato}))
         };
+        // Round 9: classifica definitiva ricevuta dalla Direzione Gara il 28/12/2026.
+        // Precompilazione locale SOLO per admin, nessuna pubblicazione automatica.
+        const GRCC_SPAGNA_R9 = {
+            round:9, gp:'Spagna — Barcellona',
+            pole:'SALVOTD91', giroVeloce:'RAO-783', durata:'43:30.110',
+            meteo:'', safetyCar:0, virtualSafetyCar:0, bandiereRosse:0,
+            note:'Classifica definitiva. Nessuna penalità. Giro veloce: RAO-783 (1:15.436). Driver of the Day non assegnato (0 voti).',
+            risultati:[
+                ['SICKMIRKO','Ferrari','CLASSIFICATO'],
+                ['CECCO67_SCAI','Audi','CLASSIFICATO'],
+                ['TOMMI950','McLaren','CLASSIFICATO'],
+                ['DAVIARCO1999','Haas','CLASSIFICATO'],
+                ['GRCC F1 VITTORIO','Racing Bulls','CLASSIFICATO'],
+                ['KEIDIKID2','Cadillac','CLASSIFICATO'],
+                ['RAO-783','Red Bull','CLASSIFICATO'],
+                ['DOMYDEVILS_97','Williams','CLASSIFICATO'],
+                ['ICEANT16','Williams','CLASSIFICATO'],
+                ['CONDE785','Alpine','CLASSIFICATO'],
+                ['BRA_FOSY89','Haas','CLASSIFICATO'],
+                ['SALVOTD91','Mercedes','DNF'],
+                ['DAGGER74SUN','Aston Martin','DNF'],
+                ['BENE20DOMENICO','Red Bull','DNF']
+            ].map(([pilota,team,stato],i)=>({posizione:i+1,pilota,team,punti:stato==='CLASSIFICATO'?(F1_POINTS[i]||0):0,stato}))
+        };
         const GRCC_CINA_SPRINT_R2 = [
             'CECCO67_SCAI','DAVIARCO1999','GRCC F1 VITTORIO','CONDE785',
             'MIKYPOWER','GIUMEND29','SICKMIRKO','PEPPEFLE_IRT',
@@ -290,6 +314,12 @@
                     resultCache[idRound] = data;
                 }
                 if (!data || !Array.isArray(data.risultati) || !data.risultati.length) {
+                    if (idRound === 'r9' && isRaceControl() && data?.success===true &&
+                        Number(data.round)===9 && Array.isArray(data.risultati) && !data.risultati.length) {
+                        populateResultForm(idRound, GRCC_SPAGNA_R9);
+                        grccAvvisoBozza_(document.querySelector('#risultati-r9 .results-editor-head'),
+                          'SPAGNA: 14 risultati definitivi, nessuna penalità. TOMMI950 (Wild Card) ha corso per McLaren. Pole desunta dalla griglia: verificare SALVOTD91. Meteo, SC, VSC e bandiere rosse non comunicati: verifica i campi prima di pubblicare.');
+                    }
                     if (idRound === 'r3') {
                         populateResultForm(idRound, GRCC_GIAPPONE_R3);
                         grccAvvisoBozza_(document.querySelector('#risultati-r3 .results-editor-head'), 'BOZZA GIAPPONE: 6° GIUMEND29, 7° GRCC F1 VITTORIO, 1° CECCO67_SCAI. Verifica e pubblica manualmente.');
@@ -311,6 +341,7 @@
                     }
                     return;
                 }
+                if(idRound==='r9')document.querySelector('#risultati-r9 .grcc-draft-warning')?.remove();
                 populateResultForm(idRound, data);
             } catch(err) {
                 console.warn('Risultati non ancora disponibili:', err);
